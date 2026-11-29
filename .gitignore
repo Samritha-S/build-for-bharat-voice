@@ -1,0 +1,16 @@
+# Dependencies & virtual environments
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build outputs
+dist/
+
+# Environment & secrets (never commit a real .env)
+.env
+.env.local
+
+# Logs
+*.log

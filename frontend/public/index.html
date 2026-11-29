@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Build for Bharat — Voice Assistant</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="header">
+        <h1>Voice Assistant</h1>
+        <p class="subtitle">Tap the microphone and speak in your preferred language</p>
+      </header>
+
+      <!-- Language switcher: English (en-IN), Hindi (hi-IN), Tamil (ta-IN) -->
+      <section class="language-switcher" aria-label="Language selection">
+        <button type="button" class="lang-btn active" data-lang="en-IN">
+          English (en-IN)
+        </button>
+        <button type="button" class="lang-btn" data-lang="hi-IN">
+          हिन्दी (hi-IN)
+        </button>
+        <button type="button" class="lang-btn" data-lang="ta-IN">
+          தமிழ் (ta-IN)
+        </button>
+      </section>
+
+      <!-- Large primary microphone button -->
+      <section class="mic-section">
+        <button
+          type="button"
+          id="mic-btn"
+          class="mic-btn"
+          aria-label="Start listening"
+          aria-pressed="false"
+        >
+          <svg
+            class="mic-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" x2="12" y1="19" y2="22" />
+          </svg>
+        </button>
+        <p id="status-text" class="status-text" role="status" aria-live="polite">
+          Tap the mic to speak
+        </p>
+      </section>
+
+      <!-- Live transcript and backend reply panels -->
+      <section class="cards">
+        <div class="card">
+          <h2>You said</h2>
+          <p id="transcript-text" class="card-body placeholder">
+            Your live speech transcript will appear here...
+          </p>
+        </div>
+
+        <div class="card">
+          <h2>Reply</h2>
+          <p id="reply-text" class="card-body placeholder">
+            The spoken response will appear here...
+          </p>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <small>Best experienced in Google Chrome on <code>http://localhost:3000</code></small>
+      </footer>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
