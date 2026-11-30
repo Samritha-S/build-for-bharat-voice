@@ -204,7 +204,7 @@
 
   <!-- SLIDE 2 -->
   <section class="slide slide--paper">
-    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· The Problem</span></div><div>English &nbsp; हिन्दी &nbsp; தமிழ் &nbsp; · &nbsp; 2 / 10</div></div>
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· The Problem</span></div><div>English &nbsp; हिन्दी &nbsp; தமிழ் &nbsp; · &nbsp; 2 / 11</div></div>
     <div class="double-vmargin"></div>
     <div class="slide-body">
       <h2 class="headline">7:30 PM at the Counter: UPI Digitised Cash, Not Neighbourhood Udhaar</h2>
@@ -237,7 +237,7 @@
 
   <!-- SLIDE 3 -->
   <section class="slide slide--paper">
-    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Who Suffers</span></div><div>3 / 10</div></div>
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Who Suffers</span></div><div>3 / 11</div></div>
     <div class="double-vmargin"></div>
     <div class="slide-body">
       <h2 class="headline">Who Bears the Cost: Suresh in Salem — and 63 Million Micro-Merchants</h2>
@@ -267,7 +267,7 @@
 
   <!-- SLIDE 4 -->
   <section class="slide slide--paper">
-    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Statistics of Loss</span></div><div>4 / 10</div></div>
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Statistics of Loss</span></div><div>4 / 11</div></div>
     <div class="double-vmargin"></div>
     <div class="slide-body">
       <h2 class="headline">The Silent Bleed: One Forgotten ₹200 Entry Wipes Out ₹2,000 of Sales</h2>
@@ -302,7 +302,7 @@
 
   <!-- SLIDE 5 -->
   <section class="slide slide--paper">
-    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· The Solution</span></div><div>5 / 10</div></div>
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· The Solution</span></div><div>5 / 11</div></div>
     <div class="double-vmargin"></div>
     <div class="slide-body">
       <h2 class="headline">One Flow, Zero Typing: Speak -&gt; Confirm Parchi -&gt; "The Write" -&gt; Ask</h2>
@@ -352,7 +352,7 @@
   <section class="slide slide--cloth">
     <div class="slide-body">
       <div style="display:flex; justify-content:space-between; color:var(--brass); font-size:14px; margin-bottom:6px;">
-        <span><strong>Voice Khata</strong> · Our Biggest Plus Points (1/2)</span><span>6 / 10</span>
+        <span><strong>Voice Khata</strong> · Our Biggest Plus Points (1/2)</span><span>6 / 11</span>
       </div>
       <h2 class="headline">Why Voice Khata Works Where Generic Voice Assistants Collapse</h2>
       <div class="grid-3">
@@ -383,7 +383,7 @@
 
   <!-- SLIDE 7 -->
   <section class="slide slide--paper">
-    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Our Biggest Plus Points (2/2)</span></div><div>7 / 10</div></div>
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Our Biggest Plus Points (2/2)</span></div><div>7 / 11</div></div>
     <div class="double-vmargin"></div>
     <div class="slide-body">
       <h2 class="headline">Zero API Keys. Zero Numeric Hallucinations. Understood in 3 Seconds.</h2>
@@ -415,7 +415,7 @@
 
   <!-- SLIDE 8 -->
   <section class="slide slide--paper">
-    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Architecture &amp; Honest Limits</span></div><div>8 / 10</div></div>
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Architecture &amp; Honest Limits</span></div><div>8 / 11</div></div>
     <div class="double-vmargin"></div>
     <div class="slide-body">
       <h2 class="headline">Stateless Deterministic Core + Transparent Engineering Limits</h2>
@@ -438,12 +438,11 @@
         </div>
       </div>
       <div class="parchi-card" style="flex:1;">
-        <h3 style="font-size:21px; color:var(--ink);">What It Depends On &amp; Known Prototype Limits (Stated Plainly)</h3>
-        <p style="font-size:15px; line-height:1.5;">
-          • <strong>Chrome &amp; Internet:</strong> Web Speech API is free and key-free, but requires Chrome and an active internet connection (typed fallback works offline/any browser).<br/>
-          • <strong>Device Voices:</strong> Android Chrome includes Hindi &amp; Tamil voices; desktop Windows often lacks a Tamil voice, falling back cleanly to on-screen text.<br/>
-          • <strong>Whole Rupees &amp; Speaker Gate:</strong> Supports whole rupees (₹1–₹1,00,00,000) and proximity loudness gating rather than biometric speaker identification.<br/>
-          • <strong>Focused Single-Shop Scope:</strong> No login wall or multi-tenant cloud clutter in the prototype — built to nail the core counter flow first.
+        <h3 style="font-size:21px; color:var(--ink);">What It Depends On &amp; What Happens If Services Get Costly or Stop Working</h3>
+        <p style="font-size:14.5px; line-height:1.48;">
+          • <strong>Voice Tools (Chrome Web Speech + Web Audio):</strong> Free and key-free, but requires Chrome + internet. <em>If it stops working or goes offline:</em> the <strong>Prefer to type?</strong> bar and tap controls keep 100% of ledger functions running; next milestone swaps in <strong>on-device Sherpa-ONNX / Whisper</strong> in an Android wrapper.<br/>
+          • <strong>AI Models (Deterministic NLU, Optional LLM):</strong> Core parsing is pure Python rules + JSON lexicons (&lt; 50 ms, <strong>₹0 per call</strong>). Optional LLM assist is off by default — <em>if any LLM API gets costly or goes down,</em> Voice Khata runs identically with zero degradation.<br/>
+          • <strong>Device Voices &amp; Scope:</strong> Android Chrome ships Hindi &amp; Tamil voices; desktop Windows falls back cleanly to on-screen text. Whole rupees (₹1–₹1,00,00,000), +8 dB proximity gate, and single-shop SQLite WAL.
         </p>
       </div>
     </div>
@@ -451,7 +450,7 @@
 
   <!-- SLIDE 9 -->
   <section class="slide slide--paper">
-    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Where We Will Scale</span></div><div>9 / 10</div></div>
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Where We Will Scale</span></div><div>9 / 11</div></div>
     <div class="double-vmargin"></div>
     <div class="slide-body">
       <h2 class="headline">Where We Scale: From Counter Book to Bharat's Voice Commerce Rail</h2>
@@ -481,10 +480,42 @@
   </section>
 
   <!-- SLIDE 10 -->
+  <section class="slide slide--paper">
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Launch Plan</span></div><div>10 / 11</div></div>
+    <div class="double-vmargin"></div>
+    <div class="slide-body">
+      <h2 class="headline">Launch Plan: How We Reach Our First Users &amp; Grow</h2>
+      <div class="grid-3">
+        <div class="parchi-card udhaar">
+          <div class="tag" style="color:var(--udhaar);">Phase 1 · First 100 Shops (Weeks 1–4)</div>
+          <h3 style="font-size:21px;">Direct Counter Onboarding</h3>
+          <p style="font-size:14.8px; line-height:1.45;">• Walk-in pilots in <strong>Salem &amp; Chennai kirana clusters</strong> plus Hindi-belt markets.</p>
+          <p style="font-size:14.8px; line-height:1.45;">• <strong>30-second setup:</strong> open URL on the shop's existing Android Chrome phone — zero login, zero hardware, pre-loaded vernacular demo.</p>
+          <p style="font-size:14.8px; line-height:1.45;">• Track daily active entries &amp; 5-second rush-hour completion rate.</p>
+        </div>
+        <div class="parchi-card jama">
+          <div class="tag" style="color:var(--jama);">Phase 2 · 100 → 5,000 Shops (Months 2–4)</div>
+          <h3 style="font-size:21px;">WhatsApp Parchi Viral Loop</h3>
+          <p style="font-size:14.8px; line-height:1.45;">• Every spoken <em>udhaar</em> reminder sent via WhatsApp carries <strong>"Written with Voice Khata"</strong> + a 1-tap UPI link.</p>
+          <p style="font-size:14.8px; line-height:1.45;">• Neighbouring tea stalls, dairies, and ration shops adopt after seeing zero-typing speed at the counter.</p>
+          <p style="font-size:14.8px; line-height:1.45;">• 45-second Tamil/Hindi/English WhatsApp video tutorials for peer referrals.</p>
+        </div>
+        <div class="parchi-card ink">
+          <div class="tag" style="color:var(--ink);">Phase 3 · 5,000+ Shops (Months 5–12)</div>
+          <h3 style="font-size:21px;">Distributors &amp; Merchant Rails</h3>
+          <p style="font-size:14.8px; line-height:1.45;">• Partner with <strong>FMCG wholesale distributors, mandi associations, and UPI Soundbox</strong> field agents already visiting shops weekly.</p>
+          <p style="font-size:14.8px; line-height:1.45;">• Expand to 10+ Bharat languages via single-file JSON lexicons + offline Sherpa-ONNX.</p>
+          <p style="font-size:14.8px; line-height:1.45;">• Monetize via B2B Soundbox/WhatsApp reconciliation &amp; OCEN credit referrals — keeping core voice ledger <strong>free</strong>.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 11 -->
   <section class="slide slide--cloth">
     <div class="slide-body">
       <div style="display:flex; justify-content:space-between; color:var(--brass); font-size:14px; margin-bottom:6px;">
-        <span><strong>Voice Khata</strong> · Why We Win</span><span>10 / 10</span>
+        <span><strong>Voice Khata</strong> · Why We Win</span><span>11 / 11</span>
       </div>
       <h2 class="headline">Software Finally Learned How to Listen to the Kirana Counter</h2>
       <table class="cmp">
