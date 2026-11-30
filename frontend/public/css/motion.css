@@ -235,6 +235,20 @@
   animation: ledger-page-turn var(--dur-ui) var(--ease-khata) both;
 }
 
+/* H2: 3-second quick-save veto shrinking line (transform: scaleX, no gradient) */
+@keyframes veto-shrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.parchi-veto-bar.is-counting-down {
+  animation: veto-shrink var(--dur-veto) linear forwards;
+}
+
 /* 11. Reduced motion path (design.md 8.6 & 8.7): no transforms, flat stamp for 1 s */
 .stamp-box.is-stamp-reduced {
   opacity: 1;
@@ -263,6 +277,7 @@
   .double-underline.is-drawing-rule,
   .ledger-table tfoot tr.is-writing-total td::after,
   .ledger-view-turn,
+  .parchi-veto-bar.is-counting-down,
   .stamp-box,
   .stamp-box.is-stamping {
     animation: none !important;

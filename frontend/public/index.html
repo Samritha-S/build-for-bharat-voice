@@ -154,23 +154,45 @@
               </button>
             </div>
             <p class="seal-label" id="seal-label">Tap and speak</p>
-            <div class="mode-toggles-row">
+            <p class="shop-mode-hint" id="shop-mode-hint">
+              Tap the seal once to start. Then say Khata.
+            </p>
+            <div class="settings-wrap">
               <button
                 type="button"
-                id="shop-mode-btn"
+                id="settings-toggle-btn"
                 class="shop-mode-toggle"
-                aria-pressed="true"
+                aria-expanded="false"
+                aria-controls="settings-drawer"
               >
-                Shop mode on. Say Khata, or tap the seal.
+                Settings
               </button>
-              <button
-                type="button"
-                id="auto-lang-btn"
-                class="shop-mode-toggle"
-                aria-pressed="true"
-              >
-                Auto language: on
-              </button>
+              <div class="mode-toggles-row is-hidden" id="settings-drawer">
+                <button
+                  type="button"
+                  id="shop-mode-btn"
+                  class="shop-mode-toggle"
+                  aria-pressed="true"
+                >
+                  Shop mode: on
+                </button>
+                <button
+                  type="button"
+                  id="auto-lang-btn"
+                  class="shop-mode-toggle"
+                  aria-pressed="true"
+                >
+                  Auto language: on
+                </button>
+                <button
+                  type="button"
+                  id="quick-save-btn"
+                  class="shop-mode-toggle"
+                  aria-pressed="true"
+                >
+                  Quick save: on
+                </button>
+              </div>
             </div>
           </div>
 

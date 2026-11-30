@@ -22,9 +22,10 @@ Open **http://localhost:3000** in your browser.
 Browsers do not allow web pages to open the microphone or play speech audio until the user interacts with the page once.
 
 1. **Tap the brass seal once** (or press `Space`). Voice Khata greets you (`"Ready. Tell me an entry or ask a balance."`) and opens the microphone.
-2. **Stay hands-free:** After every completed action (saving an entry, answering a balance or top-owed query, correcting a parchi, opening a customer's ledger, or switching languages by saying `"Hindi"`, `"Tamil"`, or `"English"`), Voice Khata automatically listens for your next command 400 ms after finishing its spoken reply.
+2. **Stay hands-free:** After every completed action (saving an entry, answering a balance or top-owed query, correcting a parchi, opening a customer's ledger, or switching languages by saying `"Hindi"`, `"Tamil"`, or `"English"`), Voice Khata automatically listens for your next command 600 ms after finishing its spoken reply.
 3. **Every step works by voice:**
-   - **Add & confirm:** `"Ramesh 200 credit"` -> hear the parchi read-back -> say `"Yes"`.
+   - **Add & confirm:** `"Ramesh 200 credit"` -> hear the parchi read-back -> say `"Yes"`, or say a trailing confirm word in one breath (`"Ramesh 200 credit yes"` / `"save"` / `"सेव"` / `"சரி"`).
+   - **Guarded quick save with a 3-second veto:** Enabled by default under `Settings`. On a first-utterance complete entry (exact match to an existing customer, confidence >= 0.85, amount <= ₹5,000, and no correction), Voice Khata speaks the read-back ending in `"Saving."` and opens a 3-second veto window with a shrinking rule and Cancel button — saying `"No"`, `"Cancel"`, `"Stop"`, or `"Change ..."` cancels or corrects it, while silence or `"Yes"` saves it. New customers, near matches, clarified entries, amounts above ₹5,000, and lower-confidence parses always wait for explicit confirmation.
    - **Correct at confirm step:** `"No, 300"`, `"No, Rakesh"`, `"Change amount to 300"`, or `"Credit nahi, payment"`.
    - **Answer missing slots:** `"One"` / `"Credit"` or `"Two"` / `"Payment"`.
    - **Choose between matching customers:** `"One"`, `"Two"`, `"First"`, `"Second"`, or the customer's balance.
@@ -32,19 +33,22 @@ Browsers do not allow web pages to open the microphone or play speech audio unti
    - **Navigate & query:** `"How much does Ramesh owe?"`, `"Who owes the most?"`, `"Total baaki"`, `"Show Sunita's khata"`, `"Back"`.
    - **End or pause:** Say `"Stop"` / `"Bas"` / `"போதும்"` to end the session.
 
-## Shop Mode
+## Shop Mode, Auto Language & Settings
 
-**Shop mode** is **ON by default** (and remembered in `localStorage`) so Voice Khata stays calm in a noisy kirana store and ignores background chatter, clatter, and customer conversations:
+Expand **`Settings`** beneath the brass seal to toggle **Shop mode**, **Auto language**, and **Quick save** (all **ON by default** and remembered in `localStorage`):
 
 1. **Attention window & wake word (`"Khata"`):**
-   - Tapping the brass seal, pressing `Space`, or saying **`"Khata"`** (`"खाता"`, `"कथा"`, `"காதா"`, `"Hey Khata"`, `"OK Khata"`) opens the attention window.
+   - Before a session starts, Voice Khata reminds you: `"Tap the seal once to start. Then say Khata."`
+   - Once started, tapping the brass seal, pressing `Space`, or saying **`"Khata"`** (`"खाता"`, `"खाते"`, `"बही"`, `"कथा"`, `"काटा"`, `"கணக்கு"`, `"கதா"`, `"காதா"`, `"காட்டா"`, `"Hey Khata"`, `"Hello Khata"`, `"OK Khata"`) opens the attention window.
    - The window stays open for **12 seconds** after every accepted command, answer, save, or spoken reply ends, and for **30 seconds** while a confirmation or clarifying question is waiting for an answer.
-   - When the window closes, Voice Khata keeps listening quietly (`"Say Khata, or tap"`) and ignores anything that does not begin with `"Khata"`. You can say `"Khata"` alone (to hear `"Listening."`) or speak a full command in one breath (`"Khata, Ramesh 200 credit"`).
-2. **Proximity loudness gate & result filters:**
+   - When the window closes, Voice Khata keeps listening quietly (`"Say Khata, or tap"`) and ignores anything that does not begin with a wake word.
+2. **Auto language:**
+   - Parses utterances across English, Hindi, and Tamil lexicons (including Romanised Hindi/Tamil in English mode), probes alternative recognizer languages after 2 consecutive unrecognised utterances, and respects a 120-second lock after manual tab clicks or spoken language switches.
+3. **Proximity loudness gate & result filters:**
    - Calibrates ambient shop noise over the first 1.5 s and continuously tracks a 10 s non-speech noise floor, rejecting distant speech below `+8 dB` (`2.5×` floor), clips shorter than `400 ms`, echoes of the app's own spoken replies, and low-confidence fragments. Automatically steps aside if Web Audio microphone sharing is unavailable on a device.
-3. **Silent on unknown speech:**
+4. **Silent on unknown speech & `?debug=1` panel:**
    - Unrecognised background speech never triggers spoken error loops or increments slip failure counters; it appears faintly on the writing strip for 1.5 s and clears.
-   - Append **`?debug=1`** to the URL (`http://localhost:3000/?debug=1`) to view the live noise-floor meter and a 15-line millisecond event log on screen.
+   - Append **`?debug=1`** to the URL (`http://localhost:3000/?debug=1`) to view the live noise-floor meter and millisecond event log (including wake-word match attempts, auto-language probes/locks, and quick-save events).
 
 ## Project Structure
 

@@ -34,7 +34,14 @@ def strip_tamil_case_suffix(token: str) -> str:
     if len(token) < 3:
         return token
 
+    for suffix in ("விடமிருந்து", "வுக்கு", "யுக்கு"):
+        if token.endswith(suffix) and len(token) >= len(suffix) + 2:
+            stem = token.removesuffix(suffix)
+            if stem and stem[-1] in ("ா", "ீ", "ை", "ே", "ோ", "ூ"):
+                return stem
+
     for suffix, restore_pulli in (
+        ("ிடமிருந்து", True),
         ("ுக்கு", True),
         ("க்கு", False),
         ("ிடம்", True),
@@ -53,6 +60,34 @@ def strip_tamil_case_suffix(token: str) -> str:
         return token[:-1] + _TAMIL_PULLI
 
     return token
+
+
+def strip_tamil_currency_suffix(token: str) -> str:
+    """Strip Tamil plural, case, and clitic suffixes from currency words (e.g. ரூபாய்க்கு -> ரூபாய்)."""
+    if len(token) < 3:
+        return token
+
+    for suffix, restore_pulli in (
+        ("்களுக்கு", True),
+        ("களுக்கு", False),
+        ("்கள்", True),
+        ("கள்", False),
+        ("ுக்கு", True),
+        ("க்கு", False),
+        ("யில்", False),
+        ("ில்", True),
+        ("ால்", True),
+        ("யா", False),
+        ("ை", True),
+        ("ஐ", False),
+    ):
+        if token.endswith(suffix) and len(token) > len(suffix):
+            stem = token.removesuffix(suffix)
+            if restore_pulli and stem and stem[-1] in _TAMIL_CONSONANTS:
+                return stem + _TAMIL_PULLI
+            return stem
+
+    return strip_tamil_case_suffix(token)
 
 
 def _format_display_token(token: str) -> str:

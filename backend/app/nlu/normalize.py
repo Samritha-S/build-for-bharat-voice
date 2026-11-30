@@ -16,9 +16,34 @@ _THOUSANDS_COMMA_RE = re.compile(r"(?<=\d),(?=\d)")
 _RUPEE_RE = re.compile(r"₹")
 
 # Separate leading/trailing digit runs from attached Latin/Indic letters if needed,
-# e.g. "200rs" -> "200 rs".
+# e.g. "200rs" -> "200 rs", "200ரூபாய்" -> "200 ரூபாய்".
 _DIGIT_WORD_BOUNDARY_RE = re.compile(r"(\d)([a-zA-Z\u0900-\u097F\u0B80-\u0BFF])")
 _WORD_DIGIT_BOUNDARY_RE = re.compile(r"([a-zA-Z\u0900-\u097F\u0B80-\u0BFF])(\d)")
+
+# Separate Latin letters from adjacent Tamil letters ("rsரூபாய்" -> "rs ரூபாய்").
+_LATIN_TAMIL_BOUNDARY_RE = re.compile(r"([a-zA-Z])([\u0B80-\u0BFF])")
+_TAMIL_LATIN_BOUNDARY_RE = re.compile(r"([\u0B80-\u0BFF])([a-zA-Z])")
+
+
+def fold_tamil_variants(token: str) -> str:
+    """Fold common Tamil spoken/orthographic spelling variants before dictionary lookup.
+
+    Folds:
+    - ஐந் -> ஐ (e.g., ஐந்நூறு <-> ஐநூறு)
+    - ந்/ன் nasal variants (e.g., முந்நூறு <-> முன்னூறு)
+    - ண்ண -> ன்ன (e.g., தொண்ணூறு <-> தொன்னூறு)
+    - ற்/ர் doubling and ற்/ர் interchange (e.g., நூற்று <-> நூறு, நாற்பது)
+    Does NOT mutate extracted display names.
+    """
+    if not token or not any("\u0B80" <= ch <= "\u0BFF" for ch in token):
+        return token
+
+    s = unicodedata.normalize("NFC", token)
+    s = s.replace("ஐந்", "ஐ")
+    s = s.replace("ந்ந", "ன்ன").replace("ன்ந", "ன்ன").replace("ந்", "ன்")
+    s = s.replace("ண்ண", "ன்ன")
+    s = s.replace("ற்ற", "ற").replace("ர்ர", "ர").replace("ற்", "ர்")
+    return s
 
 
 def normalize_text(text: str) -> str:
@@ -57,6 +82,8 @@ def normalize_text(text: str) -> str:
     s = "".join(cleaned_chars)
     s = _DIGIT_WORD_BOUNDARY_RE.sub(r"\1 \2", s)
     s = _WORD_DIGIT_BOUNDARY_RE.sub(r"\1 \2", s)
+    s = _LATIN_TAMIL_BOUNDARY_RE.sub(r"\1 \2", s)
+    s = _TAMIL_LATIN_BOUNDARY_RE.sub(r"\1 \2", s)
     return " ".join(s.split())
 
 

@@ -150,6 +150,23 @@
   border-left: 2px solid var(--udhaar);
 }
 
+/* Plain shrinking line for guarded 3-second quick-save veto (H2: transform: scaleX, no gradient) */
+.parchi-veto-track {
+  width: 100%;
+  height: 3px;
+  background-color: var(--paper-shade);
+  overflow: hidden;
+}
+
+.parchi-veto-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: var(--rule);
+  transform-origin: left center;
+  transform: scaleX(1);
+}
+
 /* Rectangular 56px Save and Cancel buttons (3px radius — design.md 8.4) */
 .parchi-actions {
   display: grid;

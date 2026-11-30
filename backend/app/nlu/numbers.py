@@ -10,10 +10,18 @@ Supports:
 """
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 from app.nlu.lexicon import load_numbers_data
+from app.nlu.normalize import fold_tamil_variants
 
 MAX_AMOUNT = 10_000_000
+
+# Hindi imperative light-verb stems before auxiliary "दो"/"do" ("लिख दो", "जोड़ दो", "डाल दो").
+_HINDI_VERB_STEMS_BEFORE_DO = {
+    "लिख", "जोड़", "डाल", "कर", "हटा", "मिटा", "बता",
+    "likh", "jod", "daal", "dal", "kar", "hata", "mita",
+}
 
 
 @dataclass(frozen=True)
@@ -25,24 +33,74 @@ class NumberMatch:
     end: int  # exclusive token index
 
 
-def _is_number_token(token: str, data: dict) -> bool:
+@lru_cache(maxsize=1)
+def _build_resolved_number_tables() -> dict[str, dict[str, int | float]]:
+    """Build exact + folded Tamil number lookup tables from numbers.json."""
+    raw = load_numbers_data()
+    resolved: dict[str, dict[str, int | float]] = {}
+    for section in (
+        "values",
+        "compound_hundreds",
+        "compound_thousands",
+        "multipliers",
+        "standalone_fractionals",
+        "prefix_fractionals",
+    ):
+        src: dict[str, int | float] = raw.get(section, {})
+        merged: dict[str, int | float] = dict(src)
+        for key, val in src.items():
+            folded = fold_tamil_variants(key)
+            if folded not in merged:
+                merged[folded] = val
+        resolved[section] = merged
+    return resolved
+
+
+def _lookup_in_section(token: str, table: dict[str, int | float]) -> int | float | None:
+    if token in table:
+        return table[token]
+    folded = fold_tamil_variants(token)
+    if folded != token and folded in table:
+        return table[folded]
+    return None
+
+
+def _is_light_verb_do(tokens: list[str], idx: int) -> bool:
+    """Return True when 'दो'/'do' is an auxiliary verb after 'लिख', 'जोड़', etc."""
     return (
-        token.isdigit()
-        or token in data["values"]
-        or token in data["compound_hundreds"]
-        or token in data["multipliers"]
-        or token in data["standalone_fractionals"]
-        or token in data["prefix_fractionals"]
+        idx > 0
+        and tokens[idx] in ("दो", "do")
+        and tokens[idx - 1] in _HINDI_VERB_STEMS_BEFORE_DO
     )
 
 
-def _eval_number_span(tokens: list[str], data: dict) -> int | None:
+def _is_number_token(token: str, data: dict[str, dict[str, int | float]]) -> bool:
+    if token.isdigit():
+        return True
+    return any(
+        _lookup_in_section(token, data[sec]) is not None
+        for sec in (
+            "values",
+            "compound_hundreds",
+            "compound_thousands",
+            "multipliers",
+            "standalone_fractionals",
+            "prefix_fractionals",
+        )
+    )
+
+
+def _eval_number_span(
+    tokens: list[str],
+    data: dict[str, dict[str, int | float]],
+) -> int | None:
     """Evaluate a contiguous sequence of number tokens using the Indian accumulator."""
-    values: dict[str, int] = data["values"]
-    compound_hundreds: dict[str, int] = data["compound_hundreds"]
-    multipliers: dict[str, int] = data["multipliers"]
-    standalone_fracs: dict[str, float] = data["standalone_fractionals"]
-    prefix_fracs: dict[str, float] = data["prefix_fractionals"]
+    values = data["values"]
+    compound_hundreds = data["compound_hundreds"]
+    compound_thousands = data["compound_thousands"]
+    multipliers = data["multipliers"]
+    standalone_fracs = data["standalone_fractionals"]
+    prefix_fracs = data["prefix_fractionals"]
 
     total = 0.0
     current = 0.0
@@ -55,28 +113,42 @@ def _eval_number_span(tokens: list[str], data: dict) -> int | None:
         tok = tokens[i]
         saw_any = True
 
-        if tok in prefix_fracs:
-            pending_prefix_offset = prefix_fracs[tok]
+        prefix_val = _lookup_in_section(tok, prefix_fracs)
+        if prefix_val is not None:
+            pending_prefix_offset = float(prefix_val)
             i += 1
             continue
 
-        if tok in standalone_fracs:
-            frac = standalone_fracs[tok]
+        frac_val = _lookup_in_section(tok, standalone_fracs)
+        if frac_val is not None:
+            frac = float(frac_val)
             # Check if followed by a multiplier (e.g., "सवा सौ", "डेढ़ हज़ार")
-            if i + 1 < len(tokens) and tokens[i + 1] in multipliers:
+            if (
+                i + 1 < len(tokens)
+                and _lookup_in_section(tokens[i + 1], multipliers) is not None
+            ):
                 pending_frac = frac
             else:
                 current += frac
             i += 1
             continue
 
-        if tok in compound_hundreds:
-            current += compound_hundreds[tok]
+        comp_thou = _lookup_in_section(tok, compound_thousands)
+        if comp_thou is not None:
+            total += current + float(comp_thou)
+            current = 0.0
             i += 1
             continue
 
-        if tok in multipliers:
-            mult = multipliers[tok]
+        comp_hund = _lookup_in_section(tok, compound_hundreds)
+        if comp_hund is not None:
+            current += float(comp_hund)
+            i += 1
+            continue
+
+        mult_val = _lookup_in_section(tok, multipliers)
+        if mult_val is not None:
+            mult = int(mult_val)
             if pending_frac is not None:
                 base = pending_frac
                 pending_frac = None
@@ -96,13 +168,13 @@ def _eval_number_span(tokens: list[str], data: dict) -> int | None:
             continue
 
         # Plain digit or number word
-        num_val = int(tok) if tok.isdigit() else values[tok]
+        looked_up = int(tok) if tok.isdigit() else int(_lookup_in_section(tok, values) or 0)
+        num_val = looked_up
 
         if pending_prefix_offset is not None:
             # e.g. "साढ़े तीन सौ" -> base becomes 3.5 before multiplier
             current += num_val + pending_prefix_offset
             pending_prefix_offset = None
-            # If no multiplier follows, e.g. "साढ़े तीन", round/keep as float until end
         elif (
             1 <= current <= 9
             and 10 <= num_val <= 99
@@ -132,18 +204,22 @@ def _eval_number_span(tokens: list[str], data: dict) -> int | None:
 
 def extract_number_matches(tokens: list[str]) -> list[NumberMatch]:
     """Find all valid number spans in a normalized token list."""
-    data = load_numbers_data()
+    data = _build_resolved_number_tables()
     matches: list[NumberMatch] = []
 
     i = 0
     n = len(tokens)
     while i < n:
-        if not _is_number_token(tokens[i], data):
+        if _is_light_verb_do(tokens, i) or not _is_number_token(tokens[i], data):
             i += 1
             continue
 
         j = i + 1
-        while j < n and _is_number_token(tokens[j], data):
+        while (
+            j < n
+            and not _is_light_verb_do(tokens, j)
+            and _is_number_token(tokens[j], data)
+        ):
             j += 1
 
         val = _eval_number_span(tokens[i:j], data)

@@ -2,6 +2,7 @@
 
 import pytest
 from app.nlu.parser import (
+    extract_wake_word,
     parse_utterance,
     parse_utterance_multilang,
     split_glued_tokens,
@@ -203,6 +204,74 @@ PARSER_CASES: list[tuple[str, str, str, str, str | None, int | None, list[str]]]
     ("ta-IN", "Ramesh evvalavu", "command", "QUERY_BALANCE", "Ramesh", None, []),
     ("en-IN", "Ramesh owes 500", "command", "ADD_CREDIT", "Ramesh", 500, []),
     ("en-IN", "how much is 500 for Ramesh", "command", "ADD_CREDIT", "Ramesh", 500, ["type"]),
+
+    # --- H1: Tamil numbers, currency suffixes, colloquial forms, glued forms & filler verbs (52 rows) ---
+    # Every hundred from 100 to 900
+    ("ta-IN", "ரமேஷுக்கு நூறு ரூபாய் கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 100, []),
+    ("ta-IN", "ரமேஷுக்கு இருநூறு ரூபாய் கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 200, []),
+    ("ta-IN", "ரமேஷுக்கு முன்னூறு ரூபாய் கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 300, []),
+    ("ta-IN", "சுனிதா முந்நூறு ரூபாய் வரவு", "command", "ADD_PAYMENT", "சுனிதா", 300, []),
+    ("ta-IN", "கார்த்திக் நானூறு ரூபாய் கடன்", "command", "ADD_CREDIT", "கார்த்திக்", 400, []),
+    ("ta-IN", "மீனா ஐநூறு ரூபாய் கடன்", "command", "ADD_CREDIT", "மீனா", 500, []),
+    ("ta-IN", "மீனா ஐந்நூறு ரூபாய் வரவு", "command", "ADD_PAYMENT", "மீனா", 500, []),
+    ("ta-IN", "அப்துல் அறுநூறு ரூபாய் கடன்", "command", "ADD_CREDIT", "அப்துல்", 600, []),
+    ("ta-IN", "ரமேஷ் எழுநூறு ரூபாய் கொடுத்தார்", "command", "ADD_PAYMENT", "ரமேஷ்", 700, []),
+    ("ta-IN", "சுனிதா எண்ணூறு ரூபாய் கடன்", "command", "ADD_CREDIT", "சுனிதா", 800, []),
+    ("ta-IN", "கார்த்திக் தொள்ளாயிரம் ரூபாய் கடன்", "command", "ADD_CREDIT", "கார்த்திக்", 900, []),
+
+    # 1000 to 5000 in words (plus 10000 and lakh)
+    ("ta-IN", "ரமேஷ் ஆயிரம் ரூபாய் கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 1000, []),
+    ("ta-IN", "சுனிதா இரண்டாயிரம் ரூபாய் கொடுத்தார்", "command", "ADD_PAYMENT", "சுனிதா", 2000, []),
+    ("ta-IN", "கார்த்திக் மூவாயிரம் ரூபாய் கடன்", "command", "ADD_CREDIT", "கார்த்திக்", 3000, []),
+    ("ta-IN", "மீனா நாலாயிரம் ரூபாய் வரவு", "command", "ADD_PAYMENT", "மீனா", 4000, []),
+    ("ta-IN", "அப்துல் ஐயாயிரம் ரூபாய் கடன்", "command", "ADD_CREDIT", "அப்துல்", 5000, []),
+    ("ta-IN", "ரமேஷ் பத்தாயிரம் ரூபாய் கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 10000, []),
+    ("ta-IN", "கார்த்திக் ஒரு இலட்சம் ரூபாய் கடன்", "command", "ADD_CREDIT", "கார்த்திக்", 100000, []),
+
+    # Compounds with joining forms & colloquial tens/teens/units
+    ("ta-IN", "ரமேஷுக்கு இருநூற்று ஐம்பது ரூபாய் கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 250, []),
+    ("ta-IN", "சுனிதா ஆயிரத்து ஐநூறு ரூபாய் கொடுத்தார்", "command", "ADD_PAYMENT", "சுனிதா", 1500, []),
+    ("ta-IN", "கார்த்திக் நூற்று இருபது ரூபாய் கடன்", "command", "ADD_CREDIT", "கார்த்திக்", 120, []),
+    ("ta-IN", "ரமேஷ் ரெண்டு நூறு ரூபாய் கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 200, []),
+    ("ta-IN", "மீனா பதிமூன்று ரூபாய் கடன்", "command", "ADD_CREDIT", "மீனா", 13, []),
+    ("ta-IN", "அப்துல் நாப்பது ரூபாய் வரவு", "command", "ADD_PAYMENT", "அப்துல்", 40, []),
+    ("ta-IN", "சுனிதா அம்பது ரூபாய் கடன்", "command", "ADD_CREDIT", "சுனிதா", 50, []),
+    ("ta-IN", "ரமேஷ் தொன்னூறு ரூபாய் வரவு", "command", "ADD_PAYMENT", "ரமேஷ்", 90, []),
+
+    # Digits + currency words, Tamil currency suffixes & glued forms
+    ("ta-IN", "ரமேஷ் 200ரூபாய் கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 200, []),
+    ("ta-IN", "ரமேஷுக்கு 500 ரூபாய்க்கு கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 500, []),
+    ("ta-IN", "சுனிதா 300 ரூபாயை கொடுத்தார்", "command", "ADD_PAYMENT", "சுனிதா", 300, []),
+    ("ta-IN", "கார்த்திக் 150 ரூபாய்கள் கடன்", "command", "ADD_CREDIT", "கார்த்திக்", 150, []),
+    ("ta-IN", "மீனா 250 ரூவா வரவு", "command", "ADD_PAYMENT", "மீனா", 250, []),
+    ("ta-IN", "அப்துல் 100 ரூ கடன்", "command", "ADD_CREDIT", "அப்துல்", 100, []),
+    ("ta-IN", "ரமேஷ் 400 ருபாய் கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 400, []),
+    ("ta-IN", "சுனிதா 200 ரூபாயா கடன்", "command", "ADD_CREDIT", "சுனிதா", 200, []),
+    ("ta-IN", "ரமேஷ் இருநூறுரூபாய் கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 200, []),
+    ("ta-IN", "சுனிதா ஐநூறுரூபாய்க்கு வரவு", "command", "ADD_PAYMENT", "சுனிதா", 500, []),
+
+    # Colloquial payment, credit & balance questions + proper name safety
+    ("ta-IN", "ரமேஷ் 200 குடுத்தார்", "command", "ADD_PAYMENT", "ரமேஷ்", 200, []),
+    ("ta-IN", "சுனிதா 300 குடுத்தாங்க", "command", "ADD_PAYMENT", "சுனிதா", 300, []),
+    ("ta-IN", "மீனா 150 கொடுத்தாங்க", "command", "ADD_PAYMENT", "மீனா", 150, []),
+    ("ta-IN", "கார்த்திக் 500 கட்டினார்", "command", "ADD_PAYMENT", "கார்த்திக்", 500, []),
+    ("ta-IN", "அப்துல் 400 கட்டிட்டார்", "command", "ADD_PAYMENT", "அப்துல்", 400, []),
+    ("ta-IN", "ரமேஷ் 250 வந்தது", "command", "ADD_PAYMENT", "ரமேஷ்", 250, []),
+    ("ta-IN", "ரமேஷ் வந்தது", "command", "UNKNOWN", None, None, []),
+    ("ta-IN", "ரமேஷுக்கு 300 கடனாக", "command", "ADD_CREDIT", "ரமேஷ்", 300, []),
+    ("ta-IN", "ஆறுமுகம் 200 ரூபாய் கடன்", "command", "ADD_CREDIT", "ஆறுமுகம்", 200, []),
+    ("ta-IN", "ரமேஷ் எவ்வளவு தர வேண்டும்", "command", "QUERY_BALANCE", "ரமேஷ்", None, []),
+    ("ta-IN", "ரமேஷ் பாக்கி என்ன", "command", "QUERY_BALANCE", "ரமேஷ்", None, []),
+
+    # Filler verbs in Tamil, Hindi & English
+    ("ta-IN", "ரமேஷ் கணக்கில் 200 ரூபாய் கடன் எழுது", "command", "ADD_CREDIT", "ரமேஷ்", 200, []),
+    ("ta-IN", "சுனிதா 150 வரவு போடு சேர்", "command", "ADD_PAYMENT", "சுனிதா", 150, []),
+    ("ta-IN", "கார்த்திக் 300 கடன் பதிவு குறிப்பிடு", "command", "ADD_CREDIT", "கார்த்திக்", 300, []),
+    ("hi-IN", "रमेश के खाते में 200 रुपये उधार लिख दो", "command", "ADD_CREDIT", "रमेश", 200, []),
+    ("hi-IN", "सुनीता 150 जमा जोड़ दो", "command", "ADD_PAYMENT", "सुनीता", 150, []),
+    ("hi-IN", "अब्दुल खाते में 400 उधार डालो लिखो", "command", "ADD_CREDIT", "अब्दुल", 400, []),
+    ("en-IN", "write 200 credit for Ramesh", "command", "ADD_CREDIT", "Ramesh", 200, []),
+    ("en-IN", "put note 150 payment Sunita", "command", "ADD_PAYMENT", "Sunita", 150, []),
 ]
 
 
@@ -357,3 +426,74 @@ def test_multilang_fallback_and_current_language_tiebreak() -> None:
     )
     assert parsed_restricted.intent == "UNKNOWN"
     assert det_restricted == "en-IN"
+
+
+def test_tamil_glued_currency_and_proper_name_safety() -> None:
+    """Verify H1 glued Tamil number+currency splits while proper names stay intact."""
+    assert split_glued_tokens(["இருநூறுரூபாய்"], "ta-IN") == ["இருநூறு", "ரூபாய்"]
+    assert split_glued_tokens(["ஐநூறுரூபாய்க்கு"], "ta-IN") == ["ஐநூறு", "ரூபாய்க்கு"]
+    # Proper names starting with Tamil number words must NEVER be split
+    assert split_glued_tokens(["ஆறுமுகம்"], "ta-IN") == ["ஆறுமுகம்"]
+    assert split_glued_tokens(["ஏழுமலை"], "ta-IN") == ["ஏழுமலை"]
+
+
+def test_trailing_confirm_and_large_confirm_flags() -> None:
+    """Verify H2 trailing confirm words on complete vs incomplete/large entries."""
+    for lang, text, expected_name in (
+        ("en-IN", "Ramesh 200 credit yes", "Ramesh"),
+        ("en-IN", "Ramesh 200 credit save", "Ramesh"),
+        ("en-IN", "Ramesh 200 credit haan", "Ramesh"),
+        ("hi-IN", "रमेश को 200 उधार हाँ", "रमेश"),
+        ("hi-IN", "रमेश को 200 उधार सेव", "रमेश"),
+        ("ta-IN", "ரமேஷுக்கு 200 கடன் ஆம்", "ரமேஷ்"),
+        ("ta-IN", "ரமேஷுக்கு 200 கடன் சரி", "ரமேஷ்"),
+        ("ta-IN", "ரமேஷுக்கு 200 கடன் சேவ்", "ரமேஷ்"),
+    ):
+        parsed = parse_utterance(text, language=lang, expecting="command")
+        assert parsed.intent == "ADD_CREDIT"
+        assert parsed.slots["name"] == expected_name
+        assert parsed.slots["amount"] == 200
+        assert parsed.missing == []
+        assert parsed.trailing_confirm is True
+        assert parsed.trailing_large_confirm is False
+
+    # Large amount (> 1,00,000) sets trailing_large_confirm ONLY for confirm/pakka/உறுதி
+    large_yes = parse_utterance("Ramesh 150000 credit yes", language="en-IN")
+    assert large_yes.trailing_confirm is True
+    assert large_yes.trailing_large_confirm is False
+
+    large_confirm = parse_utterance("Ramesh 150000 credit confirm", language="en-IN")
+    assert large_confirm.trailing_confirm is True
+    assert large_confirm.trailing_large_confirm is True
+
+    # Incomplete entry (missing type) does not trigger trailing_confirm
+    incomplete = parse_utterance("Ramesh 200 yes", language="en-IN")
+    assert incomplete.missing == ["type"]
+    assert incomplete.trailing_confirm is False
+
+
+def test_extra_wake_variants() -> None:
+    """Verify H3 Hindi, Tamil, and English wake word variants."""
+    for phrase in (
+        "खाता",
+        "खाते",
+        "बही",
+        "कथा",
+        "काटा",
+        "கணக்கு",
+        "கதா",
+        "காதா",
+        "காட்டா",
+        "hello khata",
+    ):
+        matched, rem = extract_wake_word(phrase)
+        assert matched is True, f"Expected wake match for {phrase!r}"
+        assert rem == ""
+
+    matched_cmd, rem_cmd = extract_wake_word("hello khata Ramesh 200 credit")
+    assert matched_cmd is True
+    assert rem_cmd == "ramesh 200 credit"
+
+    matched_bahi, rem_bahi = extract_wake_word("बही खाता रमेश 200 उधार")
+    assert matched_bahi is True
+    assert rem_bahi == "रमेश 200 उधार"

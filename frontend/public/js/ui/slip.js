@@ -63,6 +63,15 @@ function createUndoParchiView() {
   retryEl.className = "parchi-retry-hint is-hidden";
   box.appendChild(retryEl);
 
+  // H2: Plain shrinking line for guarded 3-second quick-save veto (transform: scaleX, no gradient)
+  const vetoWrap = document.createElement("div");
+  vetoWrap.className = "parchi-veto-track is-hidden";
+  vetoWrap.setAttribute("aria-hidden", "true");
+  const vetoBar = document.createElement("span");
+  vetoBar.className = "parchi-veto-bar";
+  vetoWrap.appendChild(vetoBar);
+  box.appendChild(vetoWrap);
+
   const actions = document.createElement("div");
   actions.className = "parchi-actions";
 
@@ -103,6 +112,17 @@ function createUndoParchiView() {
       } else {
         retryEl.textContent = "";
         retryEl.classList.add("is-hidden");
+      }
+
+      if (parchi.vetoActive) {
+        vetoWrap.classList.remove("is-hidden");
+        vetoBar.classList.toggle(
+          "is-counting-down",
+          Boolean(parchi.vetoCountingDown)
+        );
+      } else {
+        vetoWrap.classList.add("is-hidden");
+        vetoBar.classList.remove("is-counting-down");
       }
 
       saveBtn.textContent = t("save");
@@ -303,6 +323,15 @@ function createEntryParchiView(initialParchi) {
   retryEl.className = "parchi-retry-hint is-hidden";
   box.appendChild(retryEl);
 
+  // H2: Plain shrinking line for guarded 3-second quick-save veto (transform: scaleX, no gradient)
+  const vetoWrap = document.createElement("div");
+  vetoWrap.className = "parchi-veto-track is-hidden";
+  vetoWrap.setAttribute("aria-hidden", "true");
+  const vetoBar = document.createElement("span");
+  vetoBar.className = "parchi-veto-bar";
+  vetoWrap.appendChild(vetoBar);
+  box.appendChild(vetoWrap);
+
   const actions = document.createElement("div");
   actions.className = "parchi-actions";
 
@@ -399,6 +428,17 @@ function createEntryParchiView(initialParchi) {
       } else {
         retryEl.textContent = "";
         retryEl.classList.add("is-hidden");
+      }
+
+      if (parchi.vetoActive) {
+        vetoWrap.classList.remove("is-hidden");
+        vetoBar.classList.toggle(
+          "is-counting-down",
+          Boolean(parchi.vetoCountingDown)
+        );
+      } else {
+        vetoWrap.classList.add("is-hidden");
+        vetoBar.classList.remove("is-counting-down");
       }
 
       saveBtn.textContent = t("save");

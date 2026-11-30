@@ -4,19 +4,41 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from app.nlu.lexicon import load_lexicon, load_numbers_data
-from app.nlu.names import _levenshtein, extract_name, strip_tamil_case_suffix
-from app.nlu.normalize import normalize_text, tokenize
+from app.nlu.names import (
+    _levenshtein,
+    extract_name,
+    strip_tamil_case_suffix,
+    strip_tamil_currency_suffix,
+)
+from app.nlu.normalize import fold_tamil_variants, normalize_text, tokenize
 from app.nlu.numbers import select_amount
 from app.nlu.translit import phonetic_key
 
 _SELF_PRONOUNS = {"i", "me", "my", "main", "मैं", "நான்"}
 _AMBIGUOUS_UDHAR_TOKEN = "उधर"
-_WAKE_PHONETIC_KEY = "KT"
-_WAKE_GREETING_PREFIXES = {
-    "hey", "hi", "ok", "okay",
-    "ஏய்", "ஹே",
-    "हे", "हाय", "ओके",
+_AMOUNT_REQUIRED_PAYMENT_WORDS = {"வந்தது", "வந்ததுங்க", "வந்திருக்கு"}
+_WAKE_PHONETIC_KEYS = {"KT", "KNK"}
+_WAKE_EXACT_TOKENS = {
+    "खाता", "खाते", "बही", "बहीखाता", "कथा", "काटा",
+    "கணக்கு", "கதா", "காதா", "காட்டா",
+    "khata", "khate", "bahi", "bahikhata", "katha", "kaata",
+    "kanakku", "kanaku", "kaatha", "kaatta",
 }
+_WAKE_GREETING_PREFIXES = {
+    "hey", "hi", "ok", "okay", "hello",
+    "ஏய்", "ஹே", "ஹலோ", "வணக்கம்",
+    "हे", "हाय", "ओके", "हेलो", "हलो", "नमस्ते",
+}
+_TRAILING_LARGE_CONFIRM_WORDS = {
+    "confirm", "confirmed", "कन्फर्म", "कन्फ़र्म", "கன்ஃபர்ம்",
+    "pakka", "पक्का", "உறுதி", "urudhi",
+}
+_TRAILING_CONFIRM_WORDS = {
+    "yes", "यस", "எஸ்",
+    "save", "सेव", "சேவ்",
+    "haan", "हाँ", "हां",
+    "ஆம்", "aam", "சரி", "sari", "seri",
+} | _TRAILING_LARGE_CONFIRM_WORDS
 _WEAK_OWE_MISHEARINGS = {"iwe", "oh", "ow", "o", "oe", "owl"}
 _STRUCTURAL_QUESTION_WORDS = {
     "what", "kitna", "कितना", "kitni", "कितनी", "எவ்வளவு", "evvalavu",
@@ -67,21 +89,45 @@ class ParsedUtterance:
     confidence: float = 0.0
     normalized_text: str = ""
     candidate_name: str | None = None
+    trailing_confirm: bool = False
+    trailing_large_confirm: bool = False
 
 
 def _build_keyword_sets(language: str) -> dict[str, set[str]]:
     lex = load_lexicon(language)
-    return {k: set(v) for k, v in lex.items()}
+    out: dict[str, set[str]] = {}
+    for key, values in lex.items():
+        expanded = set(values)
+        for item in values:
+            if " " not in item:
+                expanded.add(fold_tamil_variants(item))
+        out[key] = expanded
+    return out
 
 
 def _get_all_number_words() -> set[str]:
     data = load_numbers_data()
-    return (
+    base = (
         set(data["values"])
         | set(data["compound_hundreds"])
+        | set(data.get("compound_thousands", {}))
         | set(data["multipliers"])
         | set(data["standalone_fractionals"])
         | set(data["prefix_fractionals"])
+    )
+    return base | {fold_tamil_variants(w) for w in base}
+
+
+def _is_currency_word(token: str, currency_words: set[str]) -> bool:
+    """Return True if `token` is a currency word or a Tamil case-suffixed currency word."""
+    if token in currency_words:
+        return True
+    folded = fold_tamil_variants(token)
+    if folded in currency_words:
+        return True
+    stripped = strip_tamil_currency_suffix(token)
+    return stripped != token and (
+        stripped in currency_words or fold_tamil_variants(stripped) in currency_words
     )
 
 
@@ -90,26 +136,30 @@ def _starts_with_combining_mark(text: str) -> bool:
 
 
 def split_glued_tokens(tokens: list[str], language: str = "en-IN") -> list[str]:
-    """Split unrecognised tokens of 5+ chars that start or end with a known 3+ char type/number word.
+    """Split glued number/currency/type compounds without ever splitting proper names.
 
-    Example: 'सौजमा' (5 chars) ends with 'जमा' (3 chars) -> ['सौ', 'जमा'].
-    Arbitrary nonsense like 'शाहजमल' does not start or end with a type/number word and is left intact.
+    Examples:
+    - 'सौजमा' -> ['सौ', 'जमा']
+    - 'पाँचसौ' -> ['पाँच', 'सौ']
+    - 'இருநூறுரூபாய்' -> ['இருநூறு', 'ரூபாய்']
+    - 'ஆறுமுகம்' (proper name starting with 'ஆறு') -> ['ஆறுமுகம்'] (never split)
     """
     kw = _build_keyword_sets(language)
     number_words = _get_all_number_words()
     strict_credit = kw["credit_words"] - {_AMBIGUOUS_UDHAR_TOKEN}
-    type_words = strict_credit | kw["payment_words"]
+    type_words = strict_credit | kw["payment_words"] | _AMOUNT_REQUIRED_PAYMENT_WORDS
+    currency_words = kw["currency_words"]
 
     recognised = (
         type_words
         | number_words
+        | currency_words
         | kw["balance_words"]
         | kw["today_words"]
         | kw["total_words"]
         | kw["undo_words"]
         | kw["yes_words"]
         | kw["no_words"]
-        | kw["currency_words"]
         | kw["stop_words"]
         | kw["honorifics"]
         | kw["particles_giver_is_customer"]
@@ -117,15 +167,28 @@ def split_glued_tokens(tokens: list[str], language: str = "en-IN") -> list[str]:
         | {"gave", _AMBIGUOUS_UDHAR_TOKEN}
     )
 
+    glue_vocab = {w for w in (type_words | number_words | currency_words) if " " not in w}
+
+    def is_valid_glue_part(part: str) -> bool:
+        if part in glue_vocab or fold_tamil_variants(part) in glue_vocab:
+            return True
+        return _is_currency_word(part, currency_words)
+
     anchors = sorted(
-        {w for w in (type_words | number_words) if len(w) >= 3 and " " not in w},
+        {w for w in glue_vocab if len(w) >= 3},
         key=len,
         reverse=True,
     )
 
     out: list[str] = []
     for tok in tokens:
-        if len(tok) < 5 or tok.isdigit() or tok in recognised:
+        if (
+            len(tok) < 4
+            or tok.isdigit()
+            or tok in recognised
+            or fold_tamil_variants(tok) in recognised
+            or _is_currency_word(tok, currency_words)
+        ):
             out.append(tok)
             continue
 
@@ -139,7 +202,7 @@ def split_glued_tokens(tokens: list[str], language: str = "en-IN") -> list[str]:
                 if (
                     len(rem) >= 2
                     and not _starts_with_combining_mark(rem)
-                    and not (anchor.isascii() and len(anchor) == 3 and rem not in recognised)
+                    and is_valid_glue_part(rem)
                 ):
                     split_pair = (anchor, rem)
                     break
@@ -149,9 +212,25 @@ def split_glued_tokens(tokens: list[str], language: str = "en-IN") -> list[str]:
                 if (
                     len(rem) >= 2
                     and not _starts_with_combining_mark(anchor)
-                    and not (anchor.isascii() and len(anchor) == 3 and rem not in recognised)
+                    and is_valid_glue_part(rem)
                 ):
                     split_pair = (rem, anchor)
+                    break
+
+            folded_tok = fold_tamil_variants(tok)
+            folded_anchor = fold_tamil_variants(anchor)
+            if folded_tok != tok and len(folded_anchor) >= 3:
+                for cut in range(2, len(tok) - 1):
+                    left, right = tok[:cut], tok[cut:]
+                    if (
+                        not _starts_with_combining_mark(right)
+                        and max(len(left), len(right)) >= 3
+                        and is_valid_glue_part(left)
+                        and is_valid_glue_part(right)
+                    ):
+                        split_pair = (left, right)
+                        break
+                if split_pair is not None:
                     break
 
         if split_pair is not None:
@@ -292,7 +371,13 @@ def _parse_single(
         norm = " ".join(tokens)
 
     kw = _build_keyword_sets(language)
-    token_set = set(tokens)
+    folded_tokens = [fold_tamil_variants(t) for t in tokens]
+    token_set = set(tokens) | set(folded_tokens)
+
+    matched_currency_tokens = {
+        t for t in tokens if _is_currency_word(t, kw["currency_words"])
+    }
+    effective_currency_words = kw["currency_words"] | matched_currency_tokens
 
     stop_session_words = kw.get("stop_words_session", set())
     choose_words = kw.get("choose_words", set())
@@ -306,7 +391,7 @@ def _parse_single(
     correction_words = kw.get("correction_words", set())
 
     # 0A. Language switch by voice (R22.1: works at any time in any expecting mode)
-    matched_lang_tokens = token_set & set(_LANG_TOKEN_MAP)
+    matched_lang_tokens = set(tokens) & set(_LANG_TOKEN_MAP)
     if matched_lang_tokens and len(tokens) <= 3:
         lang_tok = next(t for t in tokens if t in _LANG_TOKEN_MAP)
         return ParsedUtterance(
@@ -336,9 +421,10 @@ def _parse_single(
 
     # Extract amount early for context-aware checks
     context_words = (
-        kw["currency_words"]
+        effective_currency_words
         | kw["credit_words"]
         | kw["payment_words"]
+        | _AMOUNT_REQUIRED_PAYMENT_WORDS
         | kw["particles_giver_is_customer"]
         | kw["particles_giver_is_shop"]
         | correction_words
@@ -350,16 +436,34 @@ def _parse_single(
     if amount_match is not None:
         excluded_indices.update(range(amount_match.start, amount_match.end))
 
+    # H2: Detect trailing confirm word at the end of a command ("Ramesh 200 credit yes/save/confirm")
+    has_trailing_confirm = False
+    has_trailing_large_confirm = False
+    if expecting == "command" and len(tokens) >= 3:
+        last_tok = tokens[-1]
+        last_folded = fold_tamil_variants(last_tok)
+        if (
+            last_tok in _TRAILING_CONFIRM_WORDS
+            or last_folded in _TRAILING_CONFIRM_WORDS
+        ) and (len(tokens) - 1) not in excluded_indices:
+            has_trailing_confirm = True
+            has_trailing_large_confirm = (
+                last_tok in _TRAILING_LARGE_CONFIRM_WORDS
+                or last_folded in _TRAILING_LARGE_CONFIRM_WORDS
+            )
+            excluded_indices.add(len(tokens) - 1)
+
     strict_credit_words = kw["credit_words"] - {_AMBIGUOUS_UDHAR_TOKEN}
 
     all_known = (
         kw["credit_words"]
         | kw["payment_words"]
+        | _AMOUNT_REQUIRED_PAYMENT_WORDS
         | kw["balance_words"]
         | kw["today_words"]
         | kw["total_words"]
         | kw["undo_words"]
-        | kw["currency_words"]
+        | effective_currency_words
         | kw["stop_words"]
         | kw["particles_giver_is_customer"]
         | kw["particles_giver_is_shop"]
@@ -591,12 +695,20 @@ def _parse_single(
         )
 
     # 6. Determine entry type (credit vs payment)
-    has_giver_customer = bool(token_set & kw["particles_giver_is_customer"])
-    has_giver_shop = bool(token_set & kw["particles_giver_is_shop"])
-    has_payment = bool(token_set & kw["payment_words"]) or fuzzy_payment
-    has_strict_credit = bool(token_set & strict_credit_words) or fuzzy_credit
     effective_amount = amount if amount is not None else (pending or {}).get("amount")
     effective_name = name if name is not None else (pending or {}).get("name")
+    has_amount_payment = bool(
+        token_set & _AMOUNT_REQUIRED_PAYMENT_WORDS
+    ) and (effective_amount is not None)
+
+    has_giver_customer = bool(token_set & kw["particles_giver_is_customer"])
+    has_giver_shop = bool(token_set & kw["particles_giver_is_shop"])
+    has_payment = (
+        bool(token_set & kw["payment_words"])
+        or has_amount_payment
+        or fuzzy_payment
+    )
+    has_strict_credit = bool(token_set & strict_credit_words) or fuzzy_credit
     has_udhar_mishearing = (
         (_AMBIGUOUS_UDHAR_TOKEN in token_set)
         and (effective_amount is not None)
@@ -624,7 +736,11 @@ def _parse_single(
         unambiguous_type = True
     elif has_payment and not has_credit:
         entry_type = "payment"
-        unambiguous_type = not fuzzy_payment or bool(token_set & kw["payment_words"])
+        unambiguous_type = (
+            not fuzzy_payment
+            or bool(token_set & kw["payment_words"])
+            or has_amount_payment
+        )
     elif (has_credit and not has_payment) or (has_giver_shop and has_credit):
         entry_type = "credit"
         unambiguous_type = not used_only_udhar_mishearing
@@ -742,7 +858,7 @@ def _parse_single(
             conf += 0.1
 
         if amount_match is not None and _is_adjacent_to(
-            amount_match.start, amount_match.end, tokens, kw["currency_words"]
+            amount_match.start, amount_match.end, tokens, effective_currency_words
         ):
             conf += 0.15
         if name is not None:
@@ -753,12 +869,15 @@ def _parse_single(
         if name and any(strip_tamil_case_suffix(t) != t for t in tokens):
             conf = min(conf, 1.0)
 
+        is_complete = not missing
         return ParsedUtterance(
             intent=intent,
             slots={"type": entry_type, "amount": amount, "name": name},
             missing=missing,
             confidence=round(max(0.0, min(1.0, conf)), 2),
             normalized_text=norm,
+            trailing_confirm=bool(is_complete and has_trailing_confirm),
+            trailing_large_confirm=bool(is_complete and has_trailing_large_confirm),
         )
 
     # 9. Balance query even without a name (missing=["name"]) — strong balance words only
@@ -785,30 +904,44 @@ def _parse_single(
     )
 
 
-def extract_wake_word(text: str) -> tuple[bool, str]:
-    """Detect the 'khata' wake word (phonetic key 'KT') in the first 2 tokens.
+def _is_wake_token(token: str) -> bool:
+    if token in _WAKE_EXACT_TOKENS:
+        return True
+    stripped = strip_tamil_case_suffix(token)
+    if stripped in _WAKE_EXACT_TOKENS:
+        return True
+    return phonetic_key(token) in _WAKE_PHONETIC_KEYS
 
-    Matches:
-    - Token 0 has phonetic_key == 'KT' (khata, kata, katha, कथा, खाता, काटा, கதா, காதா, காட்டா).
-    - Token 0 is an optional wake greeting (hey, hi, ok, ஏய், हे) AND token 1 has
-      phonetic_key == 'KT'.
+
+def extract_wake_word(text: str) -> tuple[bool, str]:
+    """Detect wake words in the leading tokens (H3).
+
+    Supports:
+    - Exact & phonetic wake words:
+        Hindi: खाता, खाते, बही, कथा, काटा
+        Tamil: கணக்கு, கதா, காதா, காட்டா
+        English/Roman: khata, khate, bahi, kanakku, kata, katha, kaata
+    - Optional greeting prefix: hey, hi, ok, okay, hello, हे, हेलो, हलो, ஏய், ஹே, ஹலோ
+    - Two-word compound wake phrase: "बही खाता" / "bahi khata"
     Returns `(wake_matched, remaining_normalized_text)`.
     """
     raw_tokens = tokenize(text)
     if not raw_tokens:
         return False, ""
 
-    if phonetic_key(raw_tokens[0]) == _WAKE_PHONETIC_KEY:
-        return True, " ".join(raw_tokens[1:])
+    idx = 0
+    if raw_tokens[0] in _WAKE_GREETING_PREFIXES:
+        idx = 1
 
-    if (
-        len(raw_tokens) >= 2
-        and raw_tokens[0] in _WAKE_GREETING_PREFIXES
-        and phonetic_key(raw_tokens[1]) == _WAKE_PHONETIC_KEY
-    ):
-        return True, " ".join(raw_tokens[2:])
+    if idx >= len(raw_tokens) or not _is_wake_token(raw_tokens[idx]):
+        return False, ""
 
-    return False, ""
+    next_idx = idx + 1
+    # Strip optional second wake word in compounds like "बही खाता" or "bahi khata"
+    if next_idx < len(raw_tokens) and _is_wake_token(raw_tokens[next_idx]):
+        next_idx += 1
+
+    return True, " ".join(raw_tokens[next_idx:])
 
 
 def has_recognised_vocabulary(text: str, language: str = "en-IN") -> bool:

@@ -158,13 +158,14 @@ html[lang="hi"] {
   --dur-ui: 180ms;
   --dur-breath: 4s;
 
-  /* "The write" exact sequence timings (design.md 8.6) */
+  /* "The write" exact sequence timings (design.md 8.6) & H2 3s veto window */
   --dur-write-slide: 220ms;
   --delay-write-amount: 220ms;
   --dur-write-amount: 400ms;
   --delay-write-balance: 620ms;
   --dur-write-balance: 200ms;
   --dur-stamp-sequence: 1140ms; /* 140ms land + 700ms hold + 300ms fade */
+  --dur-veto: 3000ms;
 }
 
 html[lang="ta"] {

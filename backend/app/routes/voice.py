@@ -317,4 +317,6 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
         wake=wake_flag,
         remaining_text=remaining_out,
         has_recognised_word=recognised_vocab,
+        trailing_confirm=parsed.trailing_confirm,
+        trailing_large_confirm=parsed.trailing_large_confirm,
     )

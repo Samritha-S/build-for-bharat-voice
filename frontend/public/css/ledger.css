@@ -45,6 +45,7 @@
 
 @media (max-width: 599px) {
   .ledger-page {
+    background-position: 0 var(--space-4), 0 0;
     padding: var(--space-4) var(--space-4) var(--space-5) calc(var(--space-6) + var(--space-1));
   }
 
@@ -61,7 +62,7 @@
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 0;
 }
 
 /* Accountant's double underline: two 1px rules, 2px apart (1px + 2px + 1px = 4px) */
@@ -73,13 +74,14 @@
   border-bottom: 1px solid var(--rule);
 }
 
-/* ---- Top closing bar (Total baaki / Customer header) ---- */
+/* ---- Top closing bar (Total baaki / Customer header) aligned to 56px pitch ---- */
 .ledger-header-block {
+  min-height: var(--btn-parchi-height);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  background-color: var(--paper);
-  background-image: var(--surface-paper);
+  justify-content: flex-end;
+  gap: var(--space-1);
+  background: transparent;
 }
 
 .ledger-top-bar {
@@ -143,14 +145,12 @@
   color: var(--ink-muted);
 }
 
-/* ---- Customer list rows (56px <button>, red rules, 4% hover darken, standard focus ring) ---- */
+/* ---- Customer list rows (56px <button>, aligned 1:1 with page SVG rules, no doubled borders) ---- */
 .customer-list {
   list-style: none;
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--rule);
-  background-color: var(--paper);
-  background-image: var(--surface-paper);
+  background: transparent;
 }
 
 .customer-row-item {
@@ -165,11 +165,10 @@
   background-color: transparent;
   color: var(--ink);
   border: none;
-  border-bottom: 1px solid var(--rule);
   border-radius: var(--radius-none);
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-1) var(--space-3);
   cursor: pointer;
@@ -266,7 +265,7 @@
 
 /* ---- Empty ledger & secondary navigation buttons ---- */
 .ledger-empty-box {
-  padding: var(--space-3) 0;
+  padding: var(--space-4) 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -301,6 +300,7 @@
 .ledger-table-wrap {
   width: 100%;
   max-width: 100%;
+  margin-top: var(--space-4);
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   border-top: 1px solid var(--rule);

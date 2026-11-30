@@ -20,6 +20,8 @@ import {
   handleSealTap,
   subscribe,
   toggleAutoLanguage,
+  toggleQuickSave,
+  toggleSettings,
   toggleShopMode,
 } from "../state.js";
 
@@ -27,8 +29,12 @@ export function initSeal() {
   const sealBtn = document.getElementById("seal-btn");
   const sealWell = document.getElementById("seal-well");
   const sealLabel = document.getElementById("seal-label");
+  const shopModeHint = document.getElementById("shop-mode-hint");
+  const settingsToggleBtn = document.getElementById("settings-toggle-btn");
+  const settingsDrawer = document.getElementById("settings-drawer");
   const shopModeBtn = document.getElementById("shop-mode-btn");
   const autoLangBtn = document.getElementById("auto-lang-btn");
+  const quickSaveBtn = document.getElementById("quick-save-btn");
   if (!sealBtn || !sealLabel) {
     return;
   }
@@ -52,6 +58,12 @@ export function initSeal() {
     handleSealTap();
   });
 
+  if (settingsToggleBtn) {
+    settingsToggleBtn.addEventListener("click", () => {
+      toggleSettings();
+    });
+  }
+
   if (shopModeBtn) {
     shopModeBtn.addEventListener("click", () => {
       toggleShopMode();
@@ -61,6 +73,12 @@ export function initSeal() {
   if (autoLangBtn) {
     autoLangBtn.addEventListener("click", () => {
       toggleAutoLanguage();
+    });
+  }
+
+  if (quickSaveBtn) {
+    quickSaveBtn.addEventListener("click", () => {
+      toggleQuickSave();
     });
   }
 
@@ -101,6 +119,27 @@ export function initSeal() {
     sealBtn.setAttribute("aria-label", labelText);
     sealLabel.textContent = labelText;
 
+    // H3: Show "Tap the seal once to start. Then say Khata." ONLY when Shop mode is on and no session is active
+    if (shopModeHint) {
+      const showIdleShopHint = st.shopMode && !st.session.active;
+      shopModeHint.textContent = showIdleShopHint
+        ? t("shop_mode_idle_hint")
+        : "";
+      shopModeHint.classList.toggle("is-hidden", !showIdleShopHint);
+    }
+
+    if (settingsToggleBtn) {
+      settingsToggleBtn.textContent = t("settings_label");
+      settingsToggleBtn.setAttribute(
+        "aria-expanded",
+        st.showSettings ? "true" : "false"
+      );
+    }
+
+    if (settingsDrawer) {
+      settingsDrawer.classList.toggle("is-hidden", !st.showSettings);
+    }
+
     if (shopModeBtn) {
       shopModeBtn.textContent = t(st.shopMode ? "shop_mode_on" : "shop_mode_off");
       shopModeBtn.setAttribute("aria-pressed", st.shopMode ? "true" : "false");
@@ -113,6 +152,16 @@ export function initSeal() {
       autoLangBtn.setAttribute(
         "aria-pressed",
         st.autoLanguage ? "true" : "false"
+      );
+    }
+
+    if (quickSaveBtn) {
+      quickSaveBtn.textContent = t(
+        st.quickSave ? "quick_save_on" : "quick_save_off"
+      );
+      quickSaveBtn.setAttribute(
+        "aria-pressed",
+        st.quickSave ? "true" : "false"
       );
     }
   });

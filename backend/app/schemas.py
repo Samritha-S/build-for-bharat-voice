@@ -113,6 +113,8 @@ class VoiceInterpretResponse(BaseModel):
     wake: bool | None = None
     remaining_text: str | None = None
     has_recognised_word: bool = False
+    trailing_confirm: bool = False
+    trailing_large_confirm: bool = False
 
 
 class CreateEntryRequest(BaseModel):

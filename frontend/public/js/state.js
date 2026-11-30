@@ -58,6 +58,12 @@ export const STATES = {
   SAVED: "SAVED",
 };
 
+export const QUICK_SAVE_CONFIG = {
+  QUICK_SAVE_MAX: 5000,
+  VETO_WINDOW_MS: 3000,
+  MIN_CONFIDENCE: 0.85,
+};
+
 const POST_SPEECH_LISTEN_DELAY_MS = SPEECH_CONFIG.POST_SPEECH_LISTEN_DELAY_MS; // 600 ms
 const SESSION_SILENCE_PAUSE_MS = 20_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
@@ -67,6 +73,7 @@ const ATTENTION_QUESTION_MS = 30_000;
 const FAINT_UNKNOWN_CLEAR_MS = 1_500;
 const SHOP_MODE_STORAGE_KEY = "voice_khata_shop_mode";
 const AUTO_LANG_STORAGE_KEY = "voice_khata_auto_language";
+const QUICK_SAVE_STORAGE_KEY = "voice_khata_quick_save";
 const LAST_LANG_STORAGE_KEY = "lastLanguage";
 const MRU_LANGS_STORAGE_KEY = "voice_khata_mru_langs";
 const AUTO_LANG_FAILURE_THRESHOLD = 2;
@@ -119,6 +126,26 @@ function readSavedAutoLanguage() {
 function writeSavedAutoLanguage(enabled) {
   try {
     window.localStorage.setItem(AUTO_LANG_STORAGE_KEY, enabled ? "on" : "off");
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function readSavedQuickSave() {
+  try {
+    const saved = window.localStorage.getItem(QUICK_SAVE_STORAGE_KEY);
+    if (saved === "off") {
+      return false;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function writeSavedQuickSave(enabled) {
+  try {
+    window.localStorage.setItem(QUICK_SAVE_STORAGE_KEY, enabled ? "on" : "off");
   } catch {
     // Ignore storage failures
   }
@@ -204,6 +231,8 @@ const state = {
   sealState: "idle", // "idle" | "listening" | "waiting" | "speaking" | "thinking" | "paused" | "disabled"
   shopMode: true,
   autoLanguage: true,
+  quickSave: true,
+  showSettings: false,
   attentionOpen: false,
   manualTapHelpEligible: false,
   session: {
@@ -251,7 +280,23 @@ let postSpeechTimerId = null;
 let sessionIdleTimerId = null;
 let attentionTimerId = null;
 let faintClearTimerId = null;
+let vetoTimerId = null;
 let lastLoggedStateKey = "";
+
+function clearVetoTimer() {
+  if (vetoTimerId !== null) {
+    window.clearTimeout(vetoTimerId);
+    vetoTimerId = null;
+  }
+}
+
+function disarmParchiVeto() {
+  clearVetoTimer();
+  if (state.parchi && state.parchi.vetoActive) {
+    state.parchi.vetoActive = false;
+    state.parchi.vetoCountingDown = false;
+  }
+}
 
 function clearPostSpeechTimer() {
   if (postSpeechTimerId !== null) {
@@ -621,6 +666,7 @@ export function pauseSession({ speak = false } = {}) {
   clearPostSpeechTimer();
   clearSessionIdleTimer();
   clearAttentionTimer();
+  disarmParchiVeto();
   stopListening("pause");
   stopAudioMonitor();
 
@@ -655,6 +701,7 @@ export function stopSessionByVoice() {
   clearPostSpeechTimer();
   clearSessionIdleTimer();
   clearAttentionTimer();
+  disarmParchiVeto();
   stopListening("stop-command");
   stopAudioMonitor();
 
@@ -838,10 +885,50 @@ function buildEntryParchi({
     requiresButtonConfirm: Number(amount) > LARGE_AMOUNT_THRESHOLD,
     undoEntryId: null,
     retryHint: "",
+    wasCorrected: false,
+    vetoActive: false,
+    vetoCountingDown: false,
   };
 }
 
-function buildParchiReadbackPrompt(parchiObj, { isCorrection = false } = {}) {
+function canQuickSaveWithVeto(
+  parchiObj,
+  { isCorrection = false, fromClarification = false } = {}
+) {
+  if (!state.quickSave || isCorrection || fromClarification) {
+    return false;
+  }
+  if (!parchiObj || parchiObj.kind !== "entry" || parchiObj.wasCorrected) {
+    return false;
+  }
+  if (
+    parchiObj.customer?.status !== "existing" ||
+    parchiObj.needsCandidateChoice ||
+    parchiObj.resolvedCustomerId == null
+  ) {
+    return false;
+  }
+  if (parchiObj.type !== "credit" && parchiObj.type !== "payment") {
+    return false;
+  }
+  if (
+    !Number.isInteger(parchiObj.amount) ||
+    parchiObj.amount < 1 ||
+    parchiObj.amount > QUICK_SAVE_CONFIG.QUICK_SAVE_MAX ||
+    parchiObj.requiresButtonConfirm
+  ) {
+    return false;
+  }
+  return (
+    typeof parchiObj.confidence === "number" &&
+    parchiObj.confidence >= QUICK_SAVE_CONFIG.MIN_CONFIDENCE
+  );
+}
+
+function buildParchiReadbackPrompt(
+  parchiObj,
+  { isCorrection = false, isQuickSaveVeto = false } = {}
+) {
   const typeWord = spokenTypeLabel(parchiObj.type);
   if (parchiObj.kind === "undo") {
     return t("undo_confirm_spoken", {
@@ -858,6 +945,14 @@ function buildParchiReadbackPrompt(parchiObj, { isCorrection = false } = {}) {
     );
   }
 
+  if (isQuickSaveVeto) {
+    return t("quick_save_spoken", {
+      name: parchiObj.name,
+      amount: parchiObj.amount,
+      type: typeWord,
+    });
+  }
+
   const baseKey = isCorrection ? "corrected_spoken" : "confirm_spoken";
   const basePrompt = t(baseKey, {
     name: parchiObj.name,
@@ -872,7 +967,48 @@ function buildParchiReadbackPrompt(parchiObj, { isCorrection = false } = {}) {
   return basePrompt;
 }
 
-function enterConfirmingWithParchi(parchiObj, { isCorrection = false } = {}) {
+function armQuickSaveVetoCountdown(parchiObj, durationMs) {
+  clearVetoTimer();
+  vetoTimerId = window.setTimeout(() => {
+    vetoTimerId = null;
+    if (
+      state.parchi !== parchiObj ||
+      !parchiObj.vetoActive ||
+      state.phase === STATES.SAVING
+    ) {
+      return;
+    }
+    // If the user is actively speaking a veto/correction right at the 3 s boundary, let it finish
+    if (
+      state.phase === STATES.INTERPRETING ||
+      Boolean(state.interimText && state.interimText.trim())
+    ) {
+      armQuickSaveVetoCountdown(parchiObj, 400);
+      return;
+    }
+    parchiObj.vetoActive = false;
+    parchiObj.vetoCountingDown = false;
+    logDebug("quick-save: 3s veto elapsed -> auto-saving");
+    confirmCurrentParchi({ byVoice: true, confirmedLarge: false });
+  }, durationMs);
+}
+
+function enterConfirmingWithParchi(
+  parchiObj,
+  { isCorrection = false, fromClarification = false } = {}
+) {
+  clearVetoTimer();
+  if (isCorrection) {
+    parchiObj.wasCorrected = true;
+  }
+
+  const useQuickSaveVeto = canQuickSaveWithVeto(parchiObj, {
+    isCorrection,
+    fromClarification,
+  });
+  parchiObj.vetoActive = useQuickSaveVeto;
+  parchiObj.vetoCountingDown = false;
+
   state.phase = STATES.CONFIRMING;
   state.pending = null;
   state.parchi = parchiObj;
@@ -893,9 +1029,45 @@ function enterConfirmingWithParchi(parchiObj, { isCorrection = false } = {}) {
       : "confirm";
   }
 
-  const prompt = buildParchiReadbackPrompt(parchiObj, { isCorrection });
+  const prompt = buildParchiReadbackPrompt(parchiObj, {
+    isCorrection,
+    isQuickSaveVeto: useQuickSaveVeto,
+  });
   state.statusMessage = prompt;
   notify();
+
+  if (useQuickSaveVeto) {
+    clearPostSpeechTimer();
+    clearSessionIdleTimer();
+    openAttentionWindow({ startCountdown: false });
+    logDebug(
+      `quick-save: guarded veto armed (${parchiObj.name}, ₹${parchiObj.amount}, conf=${parchiObj.confidence})`
+    );
+
+    speakText(prompt, state.language, {
+      onStart: () => {
+        notify();
+      },
+      onMissingVoice: () => {
+        state.voiceNoticeKey = "no_voice_installed";
+        notify();
+      },
+      onEnd: () => {
+        if (state.parchi !== parchiObj || !parchiObj.vetoActive) {
+          return;
+        }
+        if (state.session.active && !state.session.paused) {
+          openAttentionWindow({ startCountdown: true });
+          scheduleAutoListen(250, "confirm");
+        }
+        parchiObj.vetoCountingDown = true;
+        notify();
+        armQuickSaveVetoCountdown(parchiObj, QUICK_SAVE_CONFIG.VETO_WINDOW_MS);
+      },
+    });
+    return;
+  }
+
   speakAndContinueSession(prompt, state.expecting);
 }
 
@@ -1418,8 +1590,16 @@ export async function processTranscript(
       `interpret res: intent=${res.intent} detLang=${res.detected_language || "-"} wake=${res.wake ?? "-"} conf=${res.confidence} recWord=${Boolean(res.has_recognised_word)}`
     );
 
-    // F1: Closed attention window wake-word gate
+    // F1 & H3: Closed attention window wake-word gate + debug wake logging
     if (needWake) {
+      const altsInfo =
+        Array.isArray(alternatives) && alternatives.length > 0
+          ? ` alts=[${alternatives.map((a) => `"${a}"`).join(", ")}]`
+          : "";
+      logDebug(
+        `wake attempt: heard="${trimmed}"${altsInfo} -> ${res.wake ? "MATCHED" : "NO MATCH"}${res.remaining_text ? ` (cmd="${res.remaining_text}")` : ""}`
+      );
+
       if (!res.wake) {
         // Ignore background speech without the wake word completely
         scheduleAutoListen(150, "command");
@@ -1450,14 +1630,20 @@ export async function processTranscript(
       openAttentionWindow({ startCountdown: true });
     }
 
-    // 0A. Global voice command: STOP session (R16.3)
+    // 0A. Global voice command: STOP session (R16.3) — or veto an active quick-save (H2)
     if (res.intent === "STOP") {
+      if (previousParchi?.vetoActive) {
+        logDebug("quick-save: vetoed by STOP word");
+        cancelCurrentParchi({ byVoice: true });
+        return;
+      }
       stopSessionByVoice();
       return;
     }
 
     // 0B. Global voice command: SWITCH_LANGUAGE (R22.1 & G2 120 s lock)
     if (res.intent === "SWITCH_LANGUAGE" && res.slots?.language) {
+      disarmParchiVeto();
       const targetLang = res.slots.language;
       state.manualLockUntil = Date.now() + MANUAL_LANG_LOCK_MS;
       resetAutoLangProbe();
@@ -1561,13 +1747,17 @@ export async function processTranscript(
       }
     }
 
-    // 2. Handling confirmation / correction / large-confirm on active parchi (R18, R20)
+    // 2. Handling confirmation / correction / large-confirm on active parchi (R18, R20, H2)
     if (
       (activeExpecting === "confirm" || activeExpecting === "large_confirm") &&
       previousParchi
     ) {
       if (res.intent === "CORRECT") {
+        disarmParchiVeto();
         state.parchi = previousParchi;
+        state.parchi.vetoActive = false;
+        state.parchi.vetoCountingDown = false;
+        state.parchi.wasCorrected = true;
         if (res.slots?.amount != null) {
           state.parchi.amount = Number(res.slots.amount);
           state.parchi.requiresButtonConfirm =
@@ -1599,18 +1789,21 @@ export async function processTranscript(
       }
 
       if (res.intent === "CONFIRM_LARGE") {
+        disarmParchiVeto();
         state.parchi = previousParchi;
         await confirmCurrentParchi({ byVoice: true, confirmedLarge: true });
         return;
       }
 
       if (res.intent === "YES") {
+        disarmParchiVeto();
         state.parchi = previousParchi;
         await confirmCurrentParchi({ byVoice: true, confirmedLarge: false });
         return;
       }
 
       if (res.intent === "NO") {
+        disarmParchiVeto();
         cancelCurrentParchi({ byVoice: true });
         return;
       }
@@ -1625,6 +1818,9 @@ export async function processTranscript(
           return;
         }
 
+        disarmParchiVeto();
+        previousParchi.vetoActive = false;
+        previousParchi.vetoCountingDown = false;
         state.phase = STATES.CONFIRMING;
         state.parchi = previousParchi;
         state.parchi.retryHint = t("slip_retry_hint");
@@ -1731,7 +1927,7 @@ export async function processTranscript(
           spokenText: combinedSpoken,
           confidence: res.confidence,
         });
-        enterConfirmingWithParchi(parchi);
+        enterConfirmingWithParchi(parchi, { fromClarification: true });
         return;
       }
     }
@@ -1742,6 +1938,7 @@ export async function processTranscript(
       res.intent === "ADD_PAYMENT" ||
       res.intent === "ADD_PENDING"
     ) {
+      disarmParchiVeto();
       state.unknownStreak = 0;
       const slots = {
         type: res.slots?.type || null,
@@ -1773,6 +1970,30 @@ export async function processTranscript(
         spokenText: state.finalText || trimmed,
         confidence: res.confidence,
       });
+
+      // H2 Trailing confirm: immediate save when complete and ending in confirm word
+      // (amounts > 1,00,000 still require a large_confirm word like "confirm"/"pakka"/"உறுதி")
+      if (
+        state.quickSave &&
+        res.trailing_confirm &&
+        !parchi.needsCandidateChoice &&
+        (!parchi.requiresButtonConfirm || res.trailing_large_confirm)
+      ) {
+        logDebug(
+          `quick-save: trailing confirm matched -> saving immediately (${parchi.name}, ₹${parchi.amount})`
+        );
+        state.parchi = parchi;
+        state.pending = null;
+        state.answer = null;
+        state.chooseContext = null;
+        notify();
+        await confirmCurrentParchi({
+          byVoice: true,
+          confirmedLarge: Boolean(res.trailing_large_confirm),
+        });
+        return;
+      }
+
       enterConfirmingWithParchi(parchi);
       return;
     }
@@ -1940,7 +2161,7 @@ export async function submitClarifyingSlot({ type, amount, name }) {
     spokenText: pending.spoken_text,
     confidence: 0.9,
   });
-  enterConfirmingWithParchi(parchi);
+  enterConfirmingWithParchi(parchi, { fromClarification: true });
 }
 
 function beginListening(expectingMode) {
@@ -2094,6 +2315,7 @@ export function handleSealTap() {
   }
 
   state.exampleHintText = "";
+  disarmParchiVeto();
 
   // Barge-in while speaking: cancel speech and start listening immediately
   if (isSpeaking()) {
@@ -2203,6 +2425,21 @@ export function toggleAutoLanguage() {
   notify();
 }
 
+export function toggleQuickSave() {
+  state.quickSave = !state.quickSave;
+  writeSavedQuickSave(state.quickSave);
+  logDebug(`quick-save: toggled -> ${state.quickSave ? "ON" : "OFF"}`);
+  if (!state.quickSave) {
+    disarmParchiVeto();
+  }
+  notify();
+}
+
+export function toggleSettings() {
+  state.showSettings = !state.showSettings;
+  notify();
+}
+
 export function selectParchiCandidate(
   candidate,
   { speakReadback = false } = {}
@@ -2242,6 +2479,10 @@ export function selectParchiCandidate(
 export function beginParchiInlineEdit() {
   clearPostSpeechTimer();
   clearSessionIdleTimer();
+  disarmParchiVeto();
+  if (state.parchi) {
+    state.parchi.wasCorrected = true;
+  }
   stopListening("inline-edit");
   if (isSpeaking()) {
     cancelSpeech("barge-in");
@@ -2249,8 +2490,8 @@ export function beginParchiInlineEdit() {
   openAttentionWindow({ startCountdown: true });
   if (state.phase === STATES.LISTENING) {
     state.phase = restingPhaseForActiveSlip();
-    notify();
   }
+  notify();
 }
 
 export function updateParchiFields(
@@ -2329,6 +2570,7 @@ export async function confirmCurrentParchi({
 
   clearPostSpeechTimer();
   clearSessionIdleTimer();
+  disarmParchiVeto();
   stopListening("confirm-save");
   if (!byVoice && isSpeaking()) {
     cancelSpeech("barge-in");
@@ -2462,6 +2704,7 @@ export async function confirmCurrentParchi({
 export function cancelCurrentParchi({ byVoice = false } = {}) {
   clearPostSpeechTimer();
   clearSessionIdleTimer();
+  disarmParchiVeto();
   stopListening("cancel-parchi");
   if (!byVoice && isSpeaking()) {
     cancelSpeech("barge-in");
@@ -2557,6 +2800,7 @@ export function switchLanguage(lang) {
   }
   clearPostSpeechTimer();
   clearSessionIdleTimer();
+  disarmParchiVeto();
   stopListening("language-switch");
   cancelSpeech("language-switch");
 
@@ -2597,6 +2841,7 @@ export function initStore() {
   state.lastLanguage = mruLanguages[0] || state.language;
   state.shopMode = readSavedShopMode();
   state.autoLanguage = readSavedAutoLanguage();
+  state.quickSave = readSavedQuickSave();
   state.statusMessage = t("seal_idle");
   if (!state.speechSupported) {
     state.errorMessage = t("no_chrome");
