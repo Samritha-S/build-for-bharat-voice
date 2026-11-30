@@ -1654,6 +1654,15 @@ export async function confirmCurrentParchi({
     return;
   }
 
+  const saveStartedAt = Date.now();
+  if (parchi.kind !== "undo" && navigator.vibrate) {
+    try {
+      navigator.vibrate(30);
+    } catch {
+      // Ignore vibration errors
+    }
+  }
+
   state.phase = STATES.SAVING;
   state.errorMessage = "";
   state.statusMessage = t("seal_busy");
@@ -1692,14 +1701,6 @@ export async function confirmCurrentParchi({
       client_request_id: parchi.client_request_id,
     });
 
-    if (navigator.vibrate) {
-      try {
-        navigator.vibrate(30);
-      } catch {
-        // Ignore vibration errors
-      }
-    }
-
     const spokenSaved = t("saved_spoken");
     state.phase = STATES.SAVED;
     state.parchi = null;
@@ -1710,13 +1711,35 @@ export async function confirmCurrentParchi({
     await refreshLedgerData();
     notify();
 
-    speakAndContinueSession(spokenSaved, "command", {
-      onAfterSpeech: () => {
-        if (state.phase === STATES.SAVED) {
-          state.phase = STATES.IDLE;
-        }
-      },
-    });
+    // Speak "Saved. Next?" at 820 ms as the stamp lands (0 ms under reduced motion).
+    // Uses postSpeechTimerId so any seal tap/barge-in cancels it cleanly, and
+    // speakAndContinueSession still starts LISTENING 400 ms after speech ends.
+    const prefersReduced = Boolean(
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    );
+    const stampLandDelayMs = prefersReduced
+      ? 0
+      : Math.max(0, 820 - (Date.now() - saveStartedAt));
+
+    const triggerSavedSpeech = () => {
+      speakAndContinueSession(spokenSaved, "command", {
+        onAfterSpeech: () => {
+          if (state.phase === STATES.SAVED) {
+            state.phase = STATES.IDLE;
+          }
+        },
+      });
+    };
+
+    if (stampLandDelayMs === 0) {
+      triggerSavedSpeech();
+    } else {
+      clearPostSpeechTimer();
+      postSpeechTimerId = window.setTimeout(() => {
+        postSpeechTimerId = null;
+        triggerSavedSpeech();
+      }, stampLandDelayMs);
+    }
   } catch (err) {
     const key = err instanceof ApiError ? err.messageKey : "server_unreachable";
     state.phase = STATES.CONFIRMING;

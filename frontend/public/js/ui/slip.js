@@ -530,7 +530,7 @@ function createClarifyingView(missingSlot) {
       }
       const isBusy = st.phase === STATES.INTERPRETING;
 
-      // Show partial known slots (e.g. "Sunita · ₹200")
+      // Show partial known slots without middle-dot meta strings (design.md 8.11)
       const parts = [];
       const displayCustomerName =
         pending.customer?.display_name || pending.name || "";
@@ -544,7 +544,7 @@ function createClarifyingView(missingSlot) {
         parts.push(t(pending.type === "payment" ? "jama" : "udhaar"));
       }
       if (parts.length > 0) {
-        contextEl.textContent = parts.join(" · ");
+        contextEl.textContent = parts.join(", ");
         contextEl.classList.remove("is-hidden");
       } else {
         contextEl.textContent = "";
@@ -703,11 +703,11 @@ function createAnswerView(initialAnswer) {
     } else {
       const listEl = document.createElement("div");
       listEl.className = "candidate-list";
-      custs.forEach((c, idx) => {
+      custs.forEach((c) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "candidate-btn";
-        btn.textContent = `${idx + 1}. ${c.display_name}, ${formatRupees(c.balance)}`;
+        btn.textContent = formatCandidateButtonLabel(c);
         btn.addEventListener("click", () => {
           openCustomerLedger(c.id);
         });
@@ -769,17 +769,78 @@ export function initSlip() {
 
   let activeKey = "empty";
   let activeView = null;
+  let slidingDom = null;
+  let slideStartedAt = 0;
+  let slideOutCleanupTimer = null;
+
+  function isReducedMotion() {
+    return Boolean(
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  function clearSlideCleanupTimer() {
+    if (slideOutCleanupTimer !== null) {
+      window.clearTimeout(slideOutCleanupTimer);
+      slideOutCleanupTimer = null;
+    }
+  }
 
   subscribe((st) => {
     const nextKey = computeViewKey(st);
 
+    // Start 0–220 ms parchi slide toward ledger as soon as SAVING begins
+    if (
+      st.phase === STATES.SAVING &&
+      st.parchi?.kind === "entry" &&
+      activeView?.dom &&
+      !slidingDom &&
+      !isReducedMotion()
+    ) {
+      slidingDom = activeView.dom;
+      slideStartedAt = performance.now();
+      slidingDom.classList.add("is-sliding-to-ledger");
+    }
+
+    // If save failed and returned to CONFIRMING, restore the parchi immediately
+    if (
+      st.phase === STATES.CONFIRMING &&
+      slidingDom &&
+      activeView?.dom === slidingDom
+    ) {
+      clearSlideCleanupTimer();
+      slidingDom.classList.remove("is-sliding-to-ledger");
+      slidingDom = null;
+    }
+
     if (nextKey !== activeKey) {
       activeKey = nextKey;
       if (nextKey === "empty") {
-        slot.replaceChildren();
         activeView = null;
+        if (st.phase === STATES.SAVED && slidingDom && !isReducedMotion()) {
+          const outgoingDom = slidingDom;
+          slidingDom = null;
+          const remainingMs = Math.max(
+            0,
+            220 - (performance.now() - slideStartedAt)
+          );
+          clearSlideCleanupTimer();
+          slideOutCleanupTimer = window.setTimeout(() => {
+            slideOutCleanupTimer = null;
+            if (activeKey === "empty" && outgoingDom.parentNode === slot) {
+              slot.replaceChildren();
+            }
+          }, remainingMs);
+        } else {
+          clearSlideCleanupTimer();
+          slidingDom = null;
+          slot.replaceChildren();
+        }
         return;
       }
+
+      clearSlideCleanupTimer();
+      slidingDom = null;
 
       if (st.parchi) {
         activeView =

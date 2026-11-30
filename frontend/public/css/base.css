@@ -3,7 +3,7 @@
  * Follows design.md sections 8.2, 8.3, 8.4, 8.5, 8.9. No external URLs, no gradients, no pills.
  */
 
-/* ---- Tiro Devanagari Hindi (400) ---- */
+/* ---- Tiro Devanagari Hindi (400 only — never synthesize bold) ---- */
 @font-face {
   font-family: "Tiro Devanagari Hindi";
   font-style: normal;
@@ -22,7 +22,7 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* ---- Tiro Tamil (400) ---- */
+/* ---- Tiro Tamil (400 only — never synthesize bold) ---- */
 @font-face {
   font-family: "Tiro Tamil";
   font-style: normal;
@@ -126,11 +126,15 @@
 
 html {
   font-size: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   -webkit-text-size-adjust: 100%;
 }
 
 body {
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: hidden;
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: var(--leading-body);
@@ -139,11 +143,35 @@ body {
   color: var(--ink);
 }
 
+h1,
+h2,
+h3 {
+  font-weight: 400;
+  font-synthesis: none;
+}
+
 button,
 input {
   font-family: inherit;
   font-size: var(--text-base);
   line-height: var(--leading-body);
+}
+
+/* Surface-aware focus rings: 3px brass on cloth, 3px ink on paper, 2px offset (design.md 8.9) */
+.spine-band :focus-visible,
+.voice-desk :focus-visible,
+.mobile-tabs :focus-visible {
+  outline: 3px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.writing-strip :focus-visible,
+.parchi :focus-visible,
+.answer-slip :focus-visible,
+.try-notes :focus-visible,
+.ledger-page :focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .sr-only {
@@ -165,6 +193,7 @@ input {
 /* ---- Book shell & cloth spine band (design.md 8.3 & 8.4) ---- */
 .khata-book {
   min-height: 100vh;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
 }
@@ -187,12 +216,14 @@ input {
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-1) var(--space-3);
+  min-width: 0;
 }
 
 .wordmark {
   font-family: var(--font-serif);
   font-size: var(--text-lg);
   font-weight: 400;
+  font-synthesis: none;
   line-height: var(--leading-tight);
   color: var(--slip);
 }
@@ -206,12 +237,14 @@ input {
 /* Plain text language tabs with 3px brass underline — no pills */
 .lang-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 
 .lang-tab {
   min-height: var(--touch-min);
+  min-width: var(--touch-min);
   padding: var(--space-2) var(--space-3);
   background: transparent;
   color: var(--on-cloth-muted);
@@ -245,49 +278,17 @@ input {
   font-weight: 700;
 }
 
-.lang-tab:focus-visible {
-  outline: 3px solid var(--brass);
-  outline-offset: 2px;
-}
-
-/* ---- Two-page open ledger spread (design.md 8.3) ---- */
+/* ---- Two-page open ledger spread: stacked under 900px, side-by-side at 900px+ ---- */
 .book-spread {
   flex: 1;
   display: grid;
   grid-template-columns: 1fr;
+  min-width: 0;
 }
 
-/* ---- Mobile bottom tab bar on cloth ---- */
+/* Mobile tabs hidden because voice desk stacks directly above ledger under 900px */
 .mobile-tabs {
-  display: flex;
-  background-color: var(--cloth-dark);
-  background-image: var(--surface-cloth);
-  border-top: 2px solid var(--brass-rim);
-}
-
-.mobile-tab {
-  flex: 1;
-  min-height: var(--touch-min);
-  padding: var(--space-2) var(--space-3);
-  background: transparent;
-  color: var(--on-cloth-muted);
-  border: none;
-  border-bottom: 3px solid transparent;
-  border-radius: var(--radius-none);
-  font-size: var(--text-base);
-  font-weight: 400;
-  cursor: pointer;
-}
-
-.mobile-tab.is-active {
-  color: var(--slip);
-  border-bottom-color: var(--brass);
-  font-weight: 700;
-}
-
-.mobile-tab:focus-visible {
-  outline: 3px solid var(--brass);
-  outline-offset: -3px;
+  display: none;
 }
 
 @media (max-width: 599px) {
@@ -299,32 +300,20 @@ input {
     font-size: var(--text-md);
   }
 
-  .lang-tabs {
-    gap: var(--space-1);
-  }
-
   .lang-tab {
     padding: var(--space-2);
     font-size: var(--text-xs);
   }
 }
 
-@media (max-width: 1023px) {
-  .khata-book[data-mobile-tab="bolo"] .ledger-page {
-    display: none;
-  }
-
-  .khata-book[data-mobile-tab="khata"] .voice-desk {
-    display: none;
+@media (max-width: 899px) {
+  .ledger-page {
+    border-top: 2px solid var(--brass-rim);
   }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 900px) {
   .book-spread {
-    grid-template-columns: minmax(380px, 460px) 1fr;
-  }
-
-  .mobile-tabs {
-    display: none;
+    grid-template-columns: minmax(360px, 440px) minmax(0, 1fr);
   }
 }

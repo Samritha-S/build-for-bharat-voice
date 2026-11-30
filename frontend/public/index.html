@@ -169,11 +169,6 @@
           <!-- Parchi (confirmation slip) and Answer display container -->
           <div class="parchi-slot" id="parchi-slot"></div>
 
-          <!-- Stamp overlay for "Saved" -->
-          <div class="stamp-box is-hidden" id="stamp-box" aria-hidden="true">
-            <span class="stamp-text" id="stamp-text">Saved</span>
-          </div>
-
           <!-- Typed fallback behind a secondary text link (Addendum 3.4 & R23.2) -->
           <div class="typed-fallback-wrap">
             <button
@@ -217,6 +212,10 @@
           id="panel-khata"
           aria-label="Khata ledger"
         >
+          <!-- Rectangular double-bordered stamp overlay on paper (design.md 8.4 & 8.6) -->
+          <div class="stamp-box is-hidden" id="stamp-box" aria-hidden="true">
+            <span class="stamp-text" id="stamp-text">Saved</span>
+          </div>
           <div id="ledger-root" class="ledger-root"></div>
         </section>
       </main>

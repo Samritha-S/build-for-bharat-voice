@@ -13,9 +13,16 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-4);
+  min-width: 0;
 }
 
-@media (min-width: 1024px) {
+@media (max-width: 599px) {
+  .voice-desk {
+    padding: var(--space-4);
+  }
+}
+
+@media (min-width: 900px) {
   .voice-desk {
     border-right: 2px solid var(--cloth-dark);
   }
@@ -177,7 +184,7 @@
 
 .brass-seal:focus-visible {
   outline: 3px solid var(--brass);
-  outline-offset: 4px;
+  outline-offset: 2px;
 }
 
 /* State rim & button cues (never relying on colour alone) */
@@ -300,6 +307,8 @@
   max-width: var(--measure-max);
   font-family: var(--font-serif);
   font-size: var(--text-md);
+  font-weight: 400;
+  font-synthesis: none;
   line-height: var(--leading-serif);
   color: var(--ink);
   word-break: break-word;
@@ -353,6 +362,7 @@
 
 .prefer-type-link {
   min-height: var(--touch-min);
+  min-width: var(--touch-min);
   background: transparent;
   border: none;
   border-radius: var(--radius-none);
@@ -399,6 +409,7 @@
 
 .typed-submit {
   min-height: var(--touch-min);
+  min-width: var(--touch-min);
   padding: var(--space-2) var(--space-4);
   background-color: transparent;
   color: var(--paper);

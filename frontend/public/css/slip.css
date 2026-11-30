@@ -1,18 +1,20 @@
 /**
  * Parchi (confirmation slip), quiet secondary clarifying controls, answer slip,
  * and rectangular double-bordered stamp (css/slip.css).
- * Follows design.md 8.4, 8.5, 8.8, 8.9 and voice-first-addendum.md 3.4.
+ * Follows design.md 8.4, 8.5, 8.6, 8.8, 8.9 and voice-first-addendum.md 3.4.
  */
 
 /* Stepped hard paper-edge shadow wraps the clipped torn parchi without blur */
 .parchi-slot {
   width: 100%;
+  min-width: 0;
   filter: var(--shadow-stepped-parchi-filter);
 }
 
 .parchi,
 .answer-slip {
   width: 100%;
+  min-width: 0;
   background-color: var(--slip);
   background-image: var(--surface-paper);
   color: var(--ink);
@@ -29,24 +31,19 @@
   clip-path: var(--parchi-tear-polygon);
 }
 
-.parchi button:focus-visible,
-.parchi input:focus-visible,
-.answer-slip button:focus-visible {
-  outline: 3px solid var(--ink);
-  outline-offset: 2px;
-}
-
 .parchi-header {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
 }
 
-/* Tappable in-place editable fields */
+/* Tappable in-place editable fields (>= 48px touch targets) */
 .parchi-name-btn,
 .parchi-amount-btn,
 .parchi-type-btn {
   min-height: var(--touch-min);
+  min-width: var(--touch-min);
   background: transparent;
   border: none;
   border-bottom: 1px dashed var(--ink-quiet-border);
@@ -63,11 +60,12 @@
   border-bottom-color: var(--ink);
 }
 
-/* Customer name in Tiro, 28px (design.md 8.4) */
+/* Customer name in Tiro, 28px, weight 400 only (no synthetic bold) */
 .parchi-name {
   font-family: var(--font-serif);
   font-size: var(--text-lg);
   font-weight: 400;
+  font-synthesis: none;
   line-height: var(--leading-serif);
   color: var(--ink);
   word-break: break-word;
@@ -89,6 +87,7 @@
 
 .candidate-btn {
   min-height: var(--touch-min);
+  min-width: var(--touch-min);
   padding: var(--space-1) var(--space-3);
   background-color: transparent;
   color: var(--ink);
@@ -112,6 +111,7 @@
   gap: var(--space-2) var(--space-3);
   padding: var(--space-1) 0 var(--space-1) var(--space-3);
   border-left: 4px solid var(--udhaar);
+  min-width: 0;
 }
 
 .parchi-amount-row[data-type="payment"] {
@@ -119,18 +119,22 @@
 }
 
 .parchi-amount {
+  max-width: 100%;
   font-family: var(--font-serif);
   font-size: var(--text-display);
   font-weight: 400;
+  font-synthesis: none;
   font-variant-numeric: tabular-nums;
   line-height: var(--leading-tight);
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .parchi-type-label {
   font-family: var(--font-serif);
   font-size: var(--text-md);
   font-weight: 400;
+  font-synthesis: none;
   color: var(--udhaar);
 }
 
@@ -159,11 +163,12 @@
 .btn-type-udhaar,
 .btn-type-jama {
   min-height: var(--btn-parchi-height);
+  min-width: var(--touch-min);
   border-radius: var(--radius-btn);
   font-size: var(--text-base);
   font-weight: 700;
   cursor: pointer;
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-3);
 }
 
 .btn-save {
@@ -246,7 +251,7 @@
 
 .clarify-input-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-2);
 }
 
@@ -278,6 +283,8 @@
   border-radius: var(--radius-btn);
   font-family: var(--font-serif);
   font-size: var(--text-lg);
+  font-weight: 400;
+  font-synthesis: none;
 }
 
 .parchi--clarify .inline-edit-input {
@@ -291,17 +298,21 @@
   font-family: var(--font-serif);
   font-size: var(--text-lg);
   font-weight: 400;
+  font-synthesis: none;
   line-height: var(--leading-serif);
 }
 
 .answer-figure {
+  max-width: 100%;
   font-family: var(--font-serif);
   font-size: var(--text-display);
   font-weight: 400;
+  font-synthesis: none;
   font-variant-numeric: tabular-nums;
   line-height: var(--leading-tight);
   padding-bottom: var(--space-1);
   border-bottom: 4px double var(--rule);
+  overflow-wrap: anywhere;
 }
 
 .answer-figure[data-kind="udhaar"] {
@@ -328,12 +339,15 @@
 .answer-stat-val {
   font-family: var(--font-serif);
   font-size: var(--text-lg);
+  font-weight: 400;
+  font-synthesis: none;
   font-variant-numeric: tabular-nums;
 }
 
 .answer-link-btn {
   align-self: flex-start;
   min-height: var(--touch-min);
+  min-width: var(--touch-min);
   background: transparent;
   border: none;
   border-radius: var(--radius-none);
@@ -344,16 +358,31 @@
   font-size: var(--text-base);
 }
 
-/* ---- Rectangular double-bordered stamp (design.md 8.4) ---- */
+/* ---- Rectangular double-bordered stamp on paper (design.md 8.4 & 8.6) ---- */
 .stamp-box {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-5);
+  z-index: 5;
   padding: var(--space-1) var(--space-3);
-  border: 3px double var(--rule);
+  /* Two 1px rules 2px apart = 4px double border, 2px corner radius */
+  border: 4px double var(--rule);
   border-radius: var(--radius-paper);
   color: var(--rule);
   background-color: transparent;
   font-family: var(--font-serif);
   font-size: var(--text-md);
   font-weight: 400;
+  font-synthesis: none;
+  line-height: var(--leading-tight);
   transform: rotate(-6deg);
   mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+@media (max-width: 599px) {
+  .stamp-box {
+    top: var(--space-3);
+    right: var(--space-4);
+  }
 }

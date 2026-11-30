@@ -141,12 +141,20 @@ html[lang="hi"] {
     0% calc(100% - 7px)
   );
 
-  /* Motion curve & durations (design.md 8.4, 8.7) */
+  /* Motion curve & durations (design.md 8.4, 8.6, 8.7) */
   --ease-khata: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur-word: 120ms;
   --dur-parchi: 220ms;
   --dur-ui: 180ms;
   --dur-breath: 4s;
+
+  /* "The write" exact sequence timings (design.md 8.6) */
+  --dur-write-slide: 220ms;
+  --delay-write-amount: 220ms;
+  --dur-write-amount: 400ms;
+  --delay-write-balance: 620ms;
+  --dur-write-balance: 200ms;
+  --dur-stamp-sequence: 1140ms; /* 140ms land + 700ms hold + 300ms fade */
 }
 
 html[lang="ta"] {

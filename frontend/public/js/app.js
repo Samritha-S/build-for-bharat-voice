@@ -98,10 +98,19 @@ function syncStaticCopy(st) {
     }
   }
 
-  // aria-live polite announcer mirrors status, heard text, prompts, and errors
+  // aria-live polite announcer mirrors heard text, prompts, results, and errors (design.md 8.9)
   const announcer = document.getElementById("live-announcer");
   if (announcer) {
-    const announcement = st.errorMessage || st.statusMessage || st.finalText || "";
+    const liveParts = [];
+    if (st.finalText) {
+      liveParts.push(st.finalText);
+    }
+    const primaryMsg =
+      st.errorMessage || st.answer?.spoken || st.statusMessage || "";
+    if (primaryMsg && primaryMsg !== st.finalText) {
+      liveParts.push(primaryMsg);
+    }
+    const announcement = liveParts.join(". ");
     if (announcer.textContent !== announcement) {
       announcer.textContent = announcement;
     }

@@ -1,12 +1,13 @@
 /**
- * Motion and reduced-motion rules (css/motion.css).
- * Follows design.md 8.4 and 8.7:
- * - Only ambient motion is the brass seal's slow 4s idle breath.
- * - Listening fallback: three staggered expanding brass rings.
- * - Speaking: subtle outward sound-wave pulse.
- * - Thinking: steady notched spinner rotation.
- * - Writing line: 120ms left-to-right ink reveal per new word.
- * - Parchi enter: 12px drop + 1deg settle over 220ms, cubic-bezier(.2,.7,.2,1), no bounce.
+ * Motion, "the write" choreography, and reduced-motion rules (css/motion.css).
+ * Follows design.md 8.4, 8.6, 8.7:
+ * - Ambient motion limited strictly to the brass seal's slow 4s idle breath.
+ * - "The write" exact sequence:
+ *     0–220 ms:   parchi slides toward the ledger and shrinks
+ *     220–620 ms: entry amount reveals left-to-right in ink via clip-path (400 ms)
+ *     620–820 ms: old balance strike line draws, new balance writes in, double underline draws
+ *     820 ms:     stamp lands (scale 1.35 -> 1 over 140 ms), holds 700 ms, fades 300 ms
+ * - Reduced motion: skip slide/reveal; show finished row and stamp for 1 s with no transforms.
  */
 
 /* 1. Idle seal breath (4s, scale 1 -> 1.03) */
@@ -24,7 +25,7 @@
   animation: seal-breath var(--dur-breath) ease-in-out infinite;
 }
 
-/* 2. Listening 3-ring CSS pulse fallback (when Web Audio meter is not active) */
+/* 2. Listening 3-ring CSS pulse fallback */
 @keyframes seal-ring-pulse {
   0% {
     transform: scale(1);
@@ -121,7 +122,126 @@
   animation: parchi-enter var(--dur-parchi) var(--ease-khata) both;
 }
 
-/* 7. Reduced motion path (design.md 8.7) */
+/* 7. THE WRITE — Step A (0 to 220 ms): parchi slides toward ledger & shrinks */
+@keyframes parchi-slide-right {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(55%, -16px) scale(0.72);
+  }
+}
+
+@keyframes parchi-slide-down {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(0, 44px) scale(0.76);
+  }
+}
+
+.parchi.is-sliding-to-ledger {
+  pointer-events: none;
+  animation: parchi-slide-down var(--dur-write-slide) var(--ease-khata) forwards;
+}
+
+@media (min-width: 900px) {
+  .parchi.is-sliding-to-ledger {
+    animation: parchi-slide-right var(--dur-write-slide) var(--ease-khata) forwards;
+  }
+}
+
+/* 8. THE WRITE — Step B (220 to 620 ms): amount writes left-to-right in ink (400 ms) */
+@keyframes ledger-ink-reveal {
+  from {
+    clip-path: inset(-22% 100% -22% -4%);
+  }
+  to {
+    clip-path: inset(-22% -4% -22% -4%);
+  }
+}
+
+.is-writing-amount {
+  display: inline-block;
+  animation: ledger-ink-reveal var(--dur-write-amount) var(--ease-khata) var(--delay-write-amount) both;
+}
+
+/* 9. THE WRITE — Step C (620 to 820 ms): old balance strike, new balance reveal, double underline draw */
+@keyframes strike-line-draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.write-old-balance.is-striking::after {
+  animation: strike-line-draw var(--dur-write-balance) var(--ease-khata) var(--delay-write-balance) both;
+}
+
+.is-writing-balance {
+  display: inline-block;
+  animation: ledger-ink-reveal var(--dur-write-balance) var(--ease-khata) var(--delay-write-balance) both;
+}
+
+.double-underline.is-drawing-rule,
+.ledger-table tfoot tr.is-writing-total td::after {
+  animation: strike-line-draw var(--dur-write-balance) var(--ease-khata) var(--delay-write-balance) both;
+}
+
+/* 10. THE WRITE — Step D (at 820 ms): stamp lands (140 ms), holds (700 ms), fades (300 ms) */
+@keyframes stamp-land-hold-fade {
+  0% {
+    opacity: 0;
+    transform: rotate(-6deg) scale(1.35);
+  }
+  12.28% {
+    opacity: 1;
+    transform: rotate(-6deg) scale(1);
+  }
+  73.68% {
+    opacity: 1;
+    transform: rotate(-6deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(-6deg) scale(1);
+  }
+}
+
+.stamp-box.is-stamping {
+  animation: stamp-land-hold-fade var(--dur-stamp-sequence) var(--ease-khata) forwards;
+}
+
+/* Ledger sheet turn transition between customer list and customer detail */
+@keyframes ledger-page-turn {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.ledger-view-turn {
+  animation: ledger-page-turn var(--dur-ui) var(--ease-khata) both;
+}
+
+/* 11. Reduced motion path (design.md 8.6 & 8.7): no transforms, flat stamp for 1 s */
+.stamp-box.is-stamp-reduced {
+  opacity: 1;
+  transform: none;
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -134,8 +254,17 @@
 
   .brass-seal[data-state="idle"],
   .parchi,
+  .parchi.is-sliding-to-ledger,
   .answer-slip,
-  .writing-word--reveal {
+  .writing-word--reveal,
+  .is-writing-amount,
+  .is-writing-balance,
+  .write-old-balance.is-striking::after,
+  .double-underline.is-drawing-rule,
+  .ledger-table tfoot tr.is-writing-total td::after,
+  .ledger-view-turn,
+  .stamp-box,
+  .stamp-box.is-stamping {
     animation: none !important;
     transform: none !important;
     clip-path: none;
