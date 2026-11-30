@@ -1,0 +1,23 @@
+{
+  "credit_words": ["udhaar", "credit", "கடன்", "kadan", "எழுது", "கொடுத்தேன்"],
+  "payment_words": [
+    "jama", "paid", "received", "வரவு", "கொடுத்தார்", "கொடுத்தான்", "கொடுத்தாங்க", "தந்தார்"
+  ],
+  "balance_words": ["baaki", "balance", "owe", "owes", "பாக்கி", "நிலுவை", "எவ்வளவு"],
+  "today_words": ["aaj", "today", "இன்று", "இன்றைய"],
+  "total_words": ["total", "மொத்தம்"],
+  "undo_words": ["undo", "நீக்கு", "நீக்கிவிடு", "ரத்து"],
+  "yes_words": ["yes", "yeah", "ஆம்", "ஆமா", "சரி", "aam", "seri", "ok"],
+  "no_words": ["no", "நோ", "இல்லை", "வேண்டாம்", "illai"],
+  "currency_words": ["rupees", "rupee", "ரூபாய்", "ரூபா", "rs", "₹"],
+  "stop_words": [
+    "கடைசி", "பதிவை", "பதிவு", "தர", "வேண்டும்", "அவர்", "எனக்கு", "நான்",
+    "add", "for", "to", "from", "please", "i", "ko", "ne"
+  ],
+  "honorifics": [
+    "bhai", "bhaiya", "ji", "anna", "akka", "sir", "madam", "uncle", "aunty",
+    "mama", "chacha", "அண்ணா", "அக்கா", "ஐயா", "மாமா"
+  ],
+  "particles_giver_is_customer": ["கொடுத்தார்", "கொடுத்தான்", "கொடுத்தாங்க", "தந்தார்", "paid"],
+  "particles_giver_is_shop": ["கொடுத்தேன்"]
+}

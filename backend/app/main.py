@@ -7,9 +7,9 @@ Exposes:
                        LLM_API_KEY is not configured.
 """
 
-from contextlib import asynccontextmanager
 import logging
 import os
+from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI

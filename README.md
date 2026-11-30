@@ -11,6 +11,8 @@ docker compose up --build
 
 Open **http://localhost:3000** in your browser.
 
+> **Port 3000 busy?** Override the host port with `APP_PORT=3100 docker compose up --build` (or `$env:APP_PORT=3100; docker compose up --build` in PowerShell) and open `http://localhost:3100`.
+
 > **Mic & Browser Note:** Use **Google Chrome** (or a Chromium-based browser) and open the app via **`http://localhost:3000`** (not a LAN IP over HTTP), as browsers require a secure context (`localhost` or HTTPS) for microphone access and Web Speech API support.
 
 ## Project Structure

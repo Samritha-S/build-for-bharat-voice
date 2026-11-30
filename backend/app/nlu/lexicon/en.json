@@ -1,0 +1,21 @@
+{
+  "credit_words": ["udhaar", "udhar", "credit", "owe", "owes", "debit", "given"],
+  "payment_words": ["jama", "paid", "pay", "received", "receive", "returned", "settled"],
+  "balance_words": ["baaki", "baki", "balance", "owe", "owes", "pending", "due", "how much"],
+  "today_words": ["aaj", "today", "todays"],
+  "total_words": ["total", "summary"],
+  "undo_words": ["undo", "cancel", "remove", "delete", "revert"],
+  "yes_words": ["yes", "yeah", "yep", "yup", "ok", "okay", "sure", "confirm", "save", "haan", "ji"],
+  "no_words": ["no", "nope", "nah", "cancel", "dont", "nahi"],
+  "currency_words": ["rupees", "rupee", "rs", "₹", "inr"],
+  "stop_words": [
+    "add", "for", "to", "from", "please", "the", "a", "an", "of", "in", "on",
+    "last", "entry", "record", "how", "much", "does", "is", "are", "i", "me", "my",
+    "ko", "ne", "ka", "ki", "ke", "se"
+  ],
+  "honorifics": [
+    "bhai", "bhaiya", "ji", "anna", "akka", "sir", "madam", "uncle", "aunty", "mama", "chacha"
+  ],
+  "particles_giver_is_customer": ["paid", "ne"],
+  "particles_giver_is_shop": ["ko"]
+}

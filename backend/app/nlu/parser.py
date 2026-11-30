@@ -1,0 +1,278 @@
+"""Rule-based intent and slot parser for Voice Khata."""
+
+from dataclasses import dataclass, field
+
+from app.nlu.lexicon import load_lexicon
+from app.nlu.names import extract_name, strip_tamil_case_suffix
+from app.nlu.normalize import normalize_text, tokenize
+from app.nlu.numbers import select_amount
+
+_SELF_PRONOUNS = {"i", "me", "my", "main", "मैं", "நான்"}
+
+
+@dataclass(frozen=True)
+class ParsedUtterance:
+    """Structured result of parsing one utterance (or best alternative)."""
+
+    intent: str
+    slots: dict[str, str | int | None] = field(default_factory=dict)
+    missing: list[str] = field(default_factory=list)
+    confidence: float = 0.0
+    normalized_text: str = ""
+
+
+def _build_keyword_sets(language: str) -> dict[str, set[str]]:
+    lex = load_lexicon(language)
+    return {k: set(v) for k, v in lex.items()}
+
+
+def _is_adjacent_to(start: int, end: int, tokens: list[str], words: set[str]) -> bool:
+    left = tokens[start - 1] if start > 0 else ""
+    right = tokens[end] if end < len(tokens) else ""
+    return left in words or right in words
+
+
+def _resolve_gave_intent(tokens: list[str], known_non_names: set[str]) -> str:
+    """Disambiguate English 'gave': 'Ramesh gave 100' -> payment, 'I gave Ramesh 100' -> credit."""
+    gave_idx = tokens.index("gave")
+    before = tokens[:gave_idx]
+    for tok in before:
+        if tok in _SELF_PRONOUNS:
+            return "ADD_CREDIT"
+    for tok in before:
+        if tok not in known_non_names and not tok.isdigit():
+            return "ADD_PAYMENT"
+    return "ADD_CREDIT"
+
+
+def _parse_single(
+    text: str,
+    language: str,
+    expecting: str,
+    pending: dict | None,
+) -> ParsedUtterance:
+    norm = normalize_text(text)
+    tokens = tokenize(text)
+    if not tokens:
+        return ParsedUtterance(
+            intent="UNKNOWN",
+            slots={"type": None, "amount": None, "name": None},
+            missing=[],
+            confidence=0.0,
+            normalized_text=norm,
+        )
+
+    kw = _build_keyword_sets(language)
+    token_set = set(tokens)
+
+    # 1. Confirmation mode: check yes/no first (e.g. 'ji' / 'जी' means yes here).
+    if expecting == "confirm":
+        if token_set & kw["yes_words"]:
+            return ParsedUtterance(
+                intent="YES",
+                slots={"type": None, "amount": None, "name": None},
+                missing=[],
+                confidence=0.95,
+                normalized_text=norm,
+            )
+        if token_set & kw["no_words"]:
+            return ParsedUtterance(
+                intent="NO",
+                slots={"type": None, "amount": None, "name": None},
+                missing=[],
+                confidence=0.95,
+                normalized_text=norm,
+            )
+
+    # 2. Undo intent
+    if token_set & kw["undo_words"]:
+        return ParsedUtterance(
+            intent="UNDO",
+            slots={"type": None, "amount": None, "name": None},
+            missing=[],
+            confidence=0.85,
+            normalized_text=norm,
+        )
+
+    # 3. Today's total (today + total, no name needed)
+    if (token_set & kw["today_words"]) and (token_set & kw["total_words"]):
+        return ParsedUtterance(
+            intent="QUERY_TODAY",
+            slots={"type": None, "amount": None, "name": None},
+            missing=[],
+            confidence=0.90,
+            normalized_text=norm,
+        )
+
+    # 4. Extract amount and name
+    context_words = (
+        kw["currency_words"]
+        | kw["credit_words"]
+        | kw["payment_words"]
+        | kw["particles_giver_is_customer"]
+        | kw["particles_giver_is_shop"]
+    )
+    amount_match, multiple_numbers = select_amount(tokens, context_words)
+    amount = amount_match.value if amount_match else None
+
+    excluded_indices: set[int] = set()
+    if amount_match is not None:
+        excluded_indices.update(range(amount_match.start, amount_match.end))
+
+    all_known = (
+        kw["credit_words"]
+        | kw["payment_words"]
+        | kw["balance_words"]
+        | kw["today_words"]
+        | kw["total_words"]
+        | kw["undo_words"]
+        | kw["currency_words"]
+        | kw["stop_words"]
+        | kw["particles_giver_is_customer"]
+        | kw["particles_giver_is_shop"]
+        | {"gave"}
+    )
+    # Also include yes/no words only when not expecting confirm? No, keep them out of names
+    # unless needed, wait: 'aam' / 'ji' shouldn't become a name.
+    if expecting == "confirm":
+        all_known = all_known | kw["yes_words"] | kw["no_words"]
+
+    name = extract_name(tokens, excluded_indices, all_known, kw["honorifics"])
+
+    # 5. Balance query: balance word AND a name AND no amount
+    has_balance_word = bool(token_set & kw["balance_words"])
+    if has_balance_word and name and amount is None:
+        conf = 0.5 + 0.2 + 0.15
+        return ParsedUtterance(
+            intent="QUERY_BALANCE",
+            slots={"type": None, "amount": None, "name": name},
+            missing=[],
+            confidence=round(conf, 2),
+            normalized_text=norm,
+        )
+
+    # 6. Determine entry type (credit vs payment)
+    has_giver_customer = bool(token_set & kw["particles_giver_is_customer"])
+    has_giver_shop = bool(token_set & kw["particles_giver_is_shop"])
+    has_payment = bool(token_set & kw["payment_words"])
+    has_credit = bool(token_set & kw["credit_words"])
+    has_gave = "gave" in token_set
+
+    entry_type: str | None = None
+    unambiguous_type = False
+
+    if has_gave:
+        entry_type = "payment" if _resolve_gave_intent(tokens, all_known) == "ADD_PAYMENT" else "credit"
+        unambiguous_type = True
+    elif has_giver_customer:
+        entry_type = "payment"
+        unambiguous_type = True
+    elif has_giver_shop and not has_credit and has_payment:
+        # e.g. Hindi "को ... दिए" -> shopkeeper gave to customer -> credit
+        entry_type = "credit"
+        unambiguous_type = True
+    elif has_payment and not has_credit:
+        entry_type = "payment"
+        unambiguous_type = True
+    elif (has_credit and not has_payment) or (has_giver_shop and has_credit):
+        entry_type = "credit"
+        unambiguous_type = True
+
+    # 7. Slot-filling mode when expecting="slot"
+    if expecting == "slot":
+        filled_type = entry_type
+        filled_amount = amount
+        filled_name = name
+        if any(v is not None for v in (filled_type, filled_amount, filled_name)):
+            merged = dict(pending or {})
+            if filled_type is not None:
+                merged["type"] = filled_type
+            if filled_amount is not None:
+                merged["amount"] = filled_amount
+            if filled_name is not None:
+                merged["name"] = filled_name
+            return ParsedUtterance(
+                intent="FILL_SLOT",
+                slots={
+                    "type": merged.get("type"),
+                    "amount": merged.get("amount"),
+                    "name": merged.get("name"),
+                },
+                missing=[],
+                confidence=0.80,
+                normalized_text=norm,
+            )
+
+    # 8. Add credit / payment (or missing type)
+    if entry_type is not None or (amount is not None and name is not None):
+        missing: list[str] = []
+        if entry_type is None:
+            missing.append("type")
+        if amount is None:
+            missing.append("amount")
+        if name is None:
+            missing.append("name")
+
+        intent = "ADD_PAYMENT" if entry_type == "payment" else "ADD_CREDIT"
+
+        conf = 0.5
+        if unambiguous_type:
+            conf += 0.2
+        if amount_match is not None and _is_adjacent_to(
+            amount_match.start, amount_match.end, tokens, kw["currency_words"]
+        ):
+            conf += 0.15
+        if name is not None:
+            conf += 0.15
+        if multiple_numbers:
+            conf -= 0.1
+
+        # If a Tamil suffix was stripped from a token, ensure name is still clean
+        if name and any(strip_tamil_case_suffix(t) != t for t in tokens):
+            conf = min(conf, 1.0)
+
+        return ParsedUtterance(
+            intent=intent,
+            slots={"type": entry_type, "amount": amount, "name": name},
+            missing=missing,
+            confidence=round(max(0.0, min(1.0, conf)), 2),
+            normalized_text=norm,
+        )
+
+    # 9. Balance query even without a name (missing=["name"])
+    if has_balance_word and amount is None:
+        return ParsedUtterance(
+            intent="QUERY_BALANCE",
+            slots={"type": None, "amount": None, "name": None},
+            missing=["name"],
+            confidence=0.60,
+            normalized_text=norm,
+        )
+
+    return ParsedUtterance(
+        intent="UNKNOWN",
+        slots={"type": None, "amount": None, "name": None},
+        missing=[],
+        confidence=0.0,
+        normalized_text=norm,
+    )
+
+
+def parse_utterance(
+    text: str,
+    language: str = "en-IN",
+    expecting: str = "command",
+    alternatives: list[str] | None = None,
+    pending: dict | None = None,
+) -> ParsedUtterance:
+    """Parse primary text and optional browser alternatives, keeping the highest confidence."""
+    candidates = [text]
+    if alternatives:
+        candidates.extend(alt for alt in alternatives if alt and alt != text)
+
+    best = _parse_single(candidates[0], language, expecting, pending)
+    for alt in candidates[1:]:
+        parsed = _parse_single(alt, language, expecting, pending)
+        if parsed.confidence > best.confidence:
+            best = parsed
+    return best

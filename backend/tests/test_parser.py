@@ -1,0 +1,106 @@
+"""Table-driven tests for the rule-based voice parser (45+ cases)."""
+
+import pytest
+from app.nlu.parser import parse_utterance
+
+# Columns: (language, text, expecting, expected_intent, expected_name, expected_amount, expected_missing)
+PARSER_CASES: list[tuple[str, str, str, str, str | None, int | None, list[str]]] = [
+    # --- English (en-IN) ---
+    ("en-IN", "add 200 credit for Ramesh", "command", "ADD_CREDIT", "Ramesh", 200, []),
+    ("en-IN", "Ramesh owes 500 rupees", "command", "ADD_CREDIT", "Ramesh", 500, []),
+    ("en-IN", "Ramesh paid 100", "command", "ADD_PAYMENT", "Ramesh", 100, []),
+    ("en-IN", "received 250 from Sunita", "command", "ADD_PAYMENT", "Sunita", 250, []),
+    ("en-IN", "two hundred credit Ramesh", "command", "ADD_CREDIT", "Ramesh", 200, []),
+    ("en-IN", "one thousand five hundred credit Meena", "command", "ADD_CREDIT", "Meena", 1500, []),
+    ("en-IN", "200 udhaar Ramesh", "command", "ADD_CREDIT", "Ramesh", 200, []),
+    ("en-IN", "I gave Ramesh 100", "command", "ADD_CREDIT", "Ramesh", 100, []),
+    ("en-IN", "Ramesh gave 100", "command", "ADD_PAYMENT", "Ramesh", 100, []),
+    ("en-IN", "add ₹1,500 credit Karthik", "command", "ADD_CREDIT", "Karthik", 1500, []),
+    ("en-IN", "one fifty credit Abdul", "command", "ADD_CREDIT", "Abdul", 150, []),
+    ("en-IN", "how much does Ramesh owe", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "Sunita balance", "command", "QUERY_BALANCE", "Sunita", None, []),
+    ("en-IN", "today's total", "command", "QUERY_TODAY", None, None, []),
+    ("en-IN", "undo last entry", "command", "UNDO", None, None, []),
+    ("en-IN", "Ramesh 200", "command", "ADD_CREDIT", "Ramesh", 200, ["type"]),
+    ("en-IN", "add credit for Ramesh", "command", "ADD_CREDIT", "Ramesh", None, ["amount"]),
+    ("en-IN", "add 200 credit", "command", "ADD_CREDIT", None, 200, ["name"]),
+    ("en-IN", "yes", "confirm", "YES", None, None, []),
+    ("en-IN", "no", "confirm", "NO", None, None, []),
+    ("en-IN", "hello there", "command", "UNKNOWN", None, None, []),
+
+    # --- Hindi (hi-IN, Devanagari & Romanized) ---
+    ("hi-IN", "रमेश को 200 रुपये उधार", "command", "ADD_CREDIT", "रमेश", 200, []),
+    ("hi-IN", "रमेश को दो सौ रुपये उधार", "command", "ADD_CREDIT", "रमेश", 200, []),
+    ("hi-IN", "ढाई हज़ार उधार अब्दुल को", "command", "ADD_CREDIT", "अब्दुल", 2500, []),
+    ("hi-IN", "रमेश ने 100 दिए", "command", "ADD_PAYMENT", "रमेश", 100, []),
+    ("hi-IN", "रमेश को 100 दिए", "command", "ADD_CREDIT", "रमेश", 100, []),
+    ("hi-IN", "सुनीता ने डेढ़ सौ रुपये दिए", "command", "ADD_PAYMENT", "सुनीता", 150, []),
+    ("hi-IN", "कार्तिक को २०० रुपये उधार", "command", "ADD_CREDIT", "कार्तिक", 200, []),
+    ("hi-IN", "मीना ने पाँच सौ जमा किए", "command", "ADD_PAYMENT", "मीना", 500, []),
+    ("hi-IN", "रमेश का कितना बाकी है", "command", "QUERY_BALANCE", "रमेश", None, []),
+    ("hi-IN", "सुनीता बाकी", "command", "QUERY_BALANCE", "सुनीता", None, []),
+    ("hi-IN", "आज का कुल", "command", "QUERY_TODAY", None, None, []),
+    ("hi-IN", "पिछली एंट्री हटाओ", "command", "UNDO", None, None, []),
+    ("hi-IN", "Ramesh ko 200 rupaye udhaar", "command", "ADD_CREDIT", "Ramesh", 200, []),
+    ("hi-IN", "Ramesh ne sau rupaye diye", "command", "ADD_PAYMENT", "Ramesh", 100, []),
+    ("hi-IN", "Ramesh ji ko 300 udhaar", "command", "ADD_CREDIT", "Ramesh", 300, []),
+    ("hi-IN", "हाँ", "confirm", "YES", None, None, []),
+    ("hi-IN", "जी", "confirm", "YES", None, None, []),
+    ("hi-IN", "नहीं", "confirm", "NO", None, None, []),
+
+    # --- Tamil (ta-IN) ---
+    ("ta-IN", "ரமேஷ்க்கு 200 ரூபாய் கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 200, []),
+    ("ta-IN", "ரமேஷுக்கு 200 ரூபாய் கடன்", "command", "ADD_CREDIT", "ரமேஷ்", 200, []),
+    ("ta-IN", "இருநூறு ரூபாய் கடன் சுனிதா", "command", "ADD_CREDIT", "சுனிதா", 200, []),
+    ("ta-IN", "ரமேஷ் 100 ரூபாய் கொடுத்தார்", "command", "ADD_PAYMENT", "ரமேஷ்", 100, []),
+    ("ta-IN", "நான் ரமேஷுக்கு 100 கொடுத்தேன்", "command", "ADD_CREDIT", "ரமேஷ்", 100, []),
+    ("ta-IN", "கார்த்திக் ௨௦௦ ரூபாய் வரவு", "command", "ADD_PAYMENT", "கார்த்திக்", 200, []),
+    ("ta-IN", "ரமேஷ் எவ்வளவு பாக்கி", "command", "QUERY_BALANCE", "ரமேஷ்", None, []),
+    ("ta-IN", "இன்றைய மொத்தம்", "command", "QUERY_TODAY", None, None, []),
+    ("ta-IN", "கடைசி பதிவை நீக்கு", "command", "UNDO", None, None, []),
+    ("ta-IN", "ஆம்", "confirm", "YES", None, None, []),
+    ("ta-IN", "இல்லை", "confirm", "NO", None, None, []),
+]
+
+
+@pytest.mark.parametrize(
+    ("lang", "text", "expecting", "intent", "name", "amount", "missing"),
+    PARSER_CASES,
+)
+def test_parser_table(
+    lang: str,
+    text: str,
+    expecting: str,
+    intent: str,
+    name: str | None,
+    amount: int | None,
+    missing: list[str],
+) -> None:
+    assert len(PARSER_CASES) >= 45
+    res = parse_utterance(text, language=lang, expecting=expecting)
+    assert res.intent == intent
+    assert res.slots.get("name") == name
+    assert res.slots.get("amount") == amount
+    assert res.missing == missing
+
+
+def test_alternatives_pick_highest_confidence() -> None:
+    res = parse_utterance(
+        text="hello",
+        alternatives=["रमेश को 200 रुपये उधार"],
+        language="hi-IN",
+    )
+    assert res.intent == "ADD_CREDIT"
+    assert res.slots["name"] == "रमेश"
+    assert res.slots["amount"] == 200
+
+
+def test_slot_filling_merges_pending() -> None:
+    res = parse_utterance(
+        text="200",
+        language="en-IN",
+        expecting="slot",
+        pending={"type": "credit", "amount": None, "name": "Ramesh"},
+    )
+    assert res.intent == "FILL_SLOT"
+    assert res.slots == {"type": "credit", "amount": 200, "name": "Ramesh"}
