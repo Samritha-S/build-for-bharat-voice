@@ -7,7 +7,7 @@
   "undo_words": ["undo", "cancel", "remove", "delete", "revert"],
   "yes_words": ["yes", "yeah", "yep", "yup", "ok", "okay", "sure", "confirm", "save", "haan", "ji"],
   "no_words": ["no", "nope", "nah", "cancel", "dont", "nahi"],
-  "currency_words": ["rupees", "rupee", "rs", "₹", "inr"],
+  "currency_words": ["rupees", "rupee", "rupaye", "rupaiye", "rupaya", "rs", "₹", "inr"],
   "stop_words": [
     "add", "for", "to", "from", "please", "the", "a", "an", "of", "in", "on",
     "last", "entry", "record", "how", "much", "does", "is", "are", "i", "me", "my",

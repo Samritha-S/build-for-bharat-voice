@@ -4,8 +4,12 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     environment:
+      DB_PATH: ${DB_PATH:-/data/khata.db}
+      ALLOW_DEMO_RESET: ${ALLOW_DEMO_RESET:-true}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - khata_data:/data
     healthcheck:
       test:
         [
@@ -36,3 +40,6 @@ services:
       retries: 5
       start_period: 5s
     restart: unless-stopped
+
+volumes:
+  khata_data:

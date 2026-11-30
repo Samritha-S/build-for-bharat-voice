@@ -1,0 +1,210 @@
+"""Integration tests for Voice Khata FastAPI endpoints and error shapes."""
+
+from pathlib import Path
+
+import pytest
+from app.db import init_db
+from app.main import create_app
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture()
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    db_file = str(tmp_path / "api_khata.db")
+    monkeypatch.setenv("DB_PATH", db_file)
+    monkeypatch.setenv("ALLOW_DEMO_RESET", "true")
+    init_db(db_file)
+    app = create_app()
+    return TestClient(app)
+
+
+def test_health(client: TestClient) -> None:
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+
+
+def test_seed_and_reset_guard(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    r1 = client.post("/api/demo/seed")
+    assert r1.status_code == 200
+    assert r1.json()["seeded"] is True
+    assert r1.json()["customers"] == 5
+
+    # Calling again without reset is a no-op
+    r2 = client.post("/api/demo/seed")
+    assert r2.status_code == 200
+    assert r2.json()["seeded"] is False
+
+    # Disallow reset when ALLOW_DEMO_RESET=false
+    monkeypatch.setenv("ALLOW_DEMO_RESET", "false")
+    r_forbidden = client.post("/api/demo/seed?reset=true")
+    assert r_forbidden.status_code == 403
+    assert r_forbidden.json()["error"]["code"] == "reset_not_allowed"
+
+    # Allow reset when ALLOW_DEMO_RESET=true
+    monkeypatch.setenv("ALLOW_DEMO_RESET", "true")
+    r_reset = client.post("/api/demo/seed?reset=true")
+    assert r_reset.status_code == 200
+    assert r_reset.json()["seeded"] is True
+
+
+def test_entries_lifecycle_idempotency_and_void(client: TestClient) -> None:
+    payload = {
+        "customer_id": None,
+        "customer_name": "Ramesh",
+        "type": "credit",
+        "amount": 300,
+        "language": "hi-IN",
+        "spoken_text": "रमेश को 300 रुपये उधार",
+        "client_request_id": "req-abc-123",
+    }
+    r_create = client.post("/api/entries", json=payload)
+    assert r_create.status_code == 201
+    data = r_create.json()
+    assert data["customer"]["display_name"] == "Ramesh"
+    assert data["customer"]["balance"] == 300
+    entry_id = data["entry"]["id"]
+    customer_id = data["customer"]["id"]
+
+    # Repeated client_request_id returns 200 and does not double-add
+    r_dup = client.post("/api/entries", json=payload)
+    assert r_dup.status_code == 200
+    assert r_dup.json()["customer"]["balance"] == 300
+    assert r_dup.json()["entry"]["id"] == entry_id
+
+    # Check customer detail endpoint
+    r_cust = client.get(f"/api/customers/{customer_id}")
+    assert r_cust.status_code == 200
+    assert r_cust.json()["balance"] == 300
+    assert len(r_cust.json()["entries"]) == 1
+
+    # Void entry
+    r_void = client.post(f"/api/entries/{entry_id}/void")
+    assert r_void.status_code == 200
+    assert r_void.json()["customer"]["balance"] == 0
+    assert r_void.json()["entry"]["voided_at"] is not None
+
+
+def test_voice_interpret_existing_near_queries_and_undo(client: TestClient) -> None:
+    client.post("/api/demo/seed")
+
+    # 1. Existing customer match in Devanagari ("रमेश")
+    r_add = client.post(
+        "/api/voice/interpret",
+        json={
+            "text": "रमेश को 200 रुपये उधार",
+            "alternatives": ["रमेश को दो सौ रुपये उधार"],
+            "language": "hi-IN",
+            "expecting": "command",
+        },
+    )
+    assert r_add.status_code == 200
+    body = r_add.json()
+    assert body["intent"] == "ADD_CREDIT"
+    assert body["slots"] == {"type": "credit", "amount": 200, "name": "रमेश"}
+    assert body["customer"]["status"] == "existing"
+    assert body["customer"]["display_name"] == "Ramesh"
+
+    # 2. Near match: Rakesh vs Ramesh -> status == 'near'
+    r_near = client.post(
+        "/api/voice/interpret",
+        json={
+            "text": "Rakesh paid 100",
+            "language": "en-IN",
+            "expecting": "command",
+        },
+    )
+    assert r_near.status_code == 200
+    near_body = r_near.json()
+    assert near_body["intent"] == "ADD_PAYMENT"
+    assert near_body["customer"]["status"] == "near"
+    assert any(c["display_name"] == "Ramesh" for c in near_body["customer"]["candidates"])
+
+    # 3. Balance query returns inline result
+    r_bal = client.post(
+        "/api/voice/interpret",
+        json={
+            "text": "ரமேஷ் எவ்வளவு பாக்கி",
+            "language": "ta-IN",
+            "expecting": "command",
+        },
+    )
+    assert r_bal.status_code == 200
+    bal_body = r_bal.json()
+    assert bal_body["intent"] == "QUERY_BALANCE"
+    assert bal_body["result"]["display_name"] == "Ramesh"
+    assert bal_body["result"]["balance"] == 450
+
+    # 4. Today's summary query returns inline result
+    r_today = client.post(
+        "/api/voice/interpret",
+        json={
+            "text": "आज का कुल",
+            "language": "hi-IN",
+            "expecting": "command",
+        },
+    )
+    assert r_today.status_code == 200
+    assert r_today.json()["intent"] == "QUERY_TODAY"
+    assert r_today.json()["result"]["entries"] >= 1
+
+    # 5. Undo returns latest active entry inline
+    r_undo = client.post(
+        "/api/voice/interpret",
+        json={
+            "text": "undo last entry",
+            "language": "en-IN",
+            "expecting": "command",
+        },
+    )
+    assert r_undo.status_code == 200
+    assert r_undo.json()["intent"] == "UNDO"
+    assert r_undo.json()["result"]["entry"] is not None
+
+
+def test_validation_and_not_found_error_shapes(client: TestClient) -> None:
+    # Amount out of range -> 400 with {"error": {"code": "invalid_amount", ...}}
+    r_amt = client.post(
+        "/api/entries",
+        json={
+            "customer_name": "Ramesh",
+            "type": "credit",
+            "amount": 0,
+            "language": "en-IN",
+        },
+    )
+    assert r_amt.status_code == 400
+    assert r_amt.json()["error"]["code"] == "invalid_amount"
+
+    r_amt_high = client.post(
+        "/api/entries",
+        json={
+            "customer_name": "Ramesh",
+            "type": "credit",
+            "amount": 10_000_001,
+            "language": "en-IN",
+        },
+    )
+    assert r_amt_high.status_code == 400
+    assert r_amt_high.json()["error"]["code"] == "invalid_amount"
+
+    # Text over 300 chars -> 400 with invalid_text
+    r_text = client.post(
+        "/api/voice/interpret",
+        json={
+            "text": "a" * 301,
+            "language": "en-IN",
+        },
+    )
+    assert r_text.status_code == 400
+    assert r_text.json()["error"]["code"] == "invalid_text"
+
+    # Unknown customer ID -> 404 with customer_not_found
+    r_missing_cust = client.get("/api/customers/9999")
+    assert r_missing_cust.status_code == 404
+    assert r_missing_cust.json()["error"]["code"] == "customer_not_found"
+
+    # Unknown entry ID -> 404 with entry_not_found
+    r_missing_entry = client.post("/api/entries/9999/void")
+    assert r_missing_entry.status_code == 404
+    assert r_missing_entry.json()["error"]["code"] == "entry_not_found"

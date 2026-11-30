@@ -22,8 +22,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH"
 
-# Run as a non-root user for security
-RUN useradd --create-home --shell /bin/bash appuser
+# Run as a non-root user for security and ensure /data is writable for the SQLite volume
+RUN useradd --create-home --shell /bin/bash appuser \
+    && mkdir -p /data \
+    && chown -R appuser:appuser /data
 
 COPY --from=builder /opt/venv /opt/venv
 COPY app ./app

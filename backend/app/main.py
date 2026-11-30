@@ -1,105 +1,107 @@
-"""Minimal FastAPI backend for the voice-first web app skeleton.
-
-Exposes:
-- GET /health       -> Liveness check returning {"status": "ok"}
-- POST /api/process -> Accepts speech transcript and returns a JSON reply.
-                       Falls back to a placeholder echo ("demo mode") when
-                       LLM_API_KEY is not configured.
-"""
+"""FastAPI application factory, router registration, and error handlers for Voice Khata."""
 
 import logging
-import os
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Literal
 
-from fastapi import FastAPI
-from pydantic import BaseModel, Field
+from app.config import get_llm_api_key, get_log_level
+from app.db import init_db
+from app.errors import AppError
+from app.routes import customers, demo, entries, voice
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-# Configure structured-enough standard logging
-LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+LOG_LEVEL = get_log_level()
 logging.basicConfig(
     level=getattr(logging, LOG_LEVEL, logging.INFO),
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
-logger = logging.getLogger("voice-backend")
-
-# Optional secret key; when absent or blank, the app runs in demo mode.
-LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()
-IS_DEMO_MODE = not bool(LLM_API_KEY)
+logger = logging.getLogger("voice-khata")
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
-    """Log operating mode on application startup."""
-    if IS_DEMO_MODE:
-        logger.info("LLM_API_KEY not set — starting in demo mode (mock fallback).")
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Initialize SQLite schema and log operating mode on startup."""
+    init_db()
+    if not get_llm_api_key():
+        logger.info("LLM_API_KEY not set — starting in demo mode (deterministic rule engine).")
     else:
-        logger.info("LLM_API_KEY detected — starting in live mode.")
+        logger.info("LLM_API_KEY detected — starting with optional LLM assist enabled.")
     yield
 
 
-app = FastAPI(
-    title="Build for Bharat Voice API",
-    version="0.1.0",
-    lifespan=lifespan,
-)
+def _validation_error_code(exc: RequestValidationError) -> tuple[str, str]:
+    """Map Pydantic validation errors to standard Voice Khata error codes."""
+    errors = exc.errors()
+    if not errors:
+        return "validation_error", "Invalid request payload."
+
+    first = errors[0]
+    loc = [str(part) for part in first.get("loc", ())]
+    field = loc[-1] if loc else ""
+    msg = str(first.get("msg", "Invalid value."))
+
+    if field == "amount":
+        return "invalid_amount", "Amount must be between 1 and 10,000,000"
+    if field in {"customer_name", "name"}:
+        return "invalid_name", "Customer name must be between 1 and 60 characters"
+    if field == "language":
+        return "invalid_language", "Language must be one of en-IN, hi-IN, ta-IN"
+    if field == "text":
+        return "invalid_text", "Text must be between 1 and 300 characters"
+    if field == "type":
+        return "invalid_type", "Entry type must be credit or payment"
+    return "validation_error", msg
 
 
-class ProcessRequest(BaseModel):
-    """Payload sent by the frontend after speech recognition."""
-
-    transcript: str = Field(..., description="Recognized speech text from the user.")
-    language: Literal["en-IN", "hi-IN", "ta-IN"] = Field(
-        default="en-IN",
-        description="BCP-47 language tag matching the frontend speech recognizer.",
+def create_app() -> FastAPI:
+    """Create and configure the FastAPI application."""
+    application = FastAPI(
+        title="Voice Khata API",
+        version="0.2.0",
+        lifespan=lifespan,
     )
 
+    @application.exception_handler(AppError)
+    async def handle_app_error(_: Request, exc: AppError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"error": {"code": exc.code, "message": exc.message}},
+        )
 
-class ProcessResponse(BaseModel):
-    """JSON reply returned to the frontend for speech synthesis."""
+    @application.exception_handler(RequestValidationError)
+    async def handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        code, message = _validation_error_code(exc)
+        return JSONResponse(
+            status_code=400,
+            content={"error": {"code": code, "message": message}},
+        )
 
-    reply: str
-    language: str
-    mode: Literal["demo", "live"]
+    @application.exception_handler(StarletteHTTPException)
+    async def handle_http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "error": {
+                    "code": f"http_{exc.status_code}",
+                    "message": str(exc.detail),
+                }
+            },
+        )
 
+    @application.get("/health")
+    def health() -> dict[str, str]:
+        """Healthcheck endpoint used by Docker Compose and load balancers."""
+        return {"status": "ok"}
 
-def generate_demo_reply(transcript: str, language: str) -> str:
-    """Return a language-aware placeholder echo when no LLM key is configured.
+    application.include_router(voice.router)
+    application.include_router(entries.router)
+    application.include_router(customers.router)
+    application.include_router(demo.router)
 
-    Replace or extend this function when plugging in real domain logic.
-    """
-    cleaned = transcript.strip()
-    if not cleaned:
-        return "I did not catch that. Please try speaking again."
-
-    prefixes = {
-        "en-IN": "You said:",
-        "hi-IN": "आपने कहा:",
-        "ta-IN": "நீங்கள் சொன்னது:",
-    }
-    prefix = prefixes.get(language, "You said:")
-    return f"{prefix} {cleaned}"
-
-
-def generate_live_reply(transcript: str, language: str) -> str:
-    """Placeholder hook for real LLM / business logic when LLM_API_KEY is set."""
-    # TODO: Plug in actual LLM or domain pipeline using LLM_API_KEY.
-    return generate_demo_reply(transcript, language)
-
-
-@app.get("/health")
-def health() -> dict[str, str]:
-    """Healthcheck endpoint used by Docker Compose and load balancers."""
-    return {"status": "ok"}
+    return application
 
 
-@app.post("/api/process", response_model=ProcessResponse)
-def process_transcript(payload: ProcessRequest) -> ProcessResponse:
-    """Process a recognized speech transcript and return a spoken-ready reply."""
-    if IS_DEMO_MODE:
-        logger.info("Processing request in demo mode (lang=%s).", payload.language)
-        reply = generate_demo_reply(payload.transcript, payload.language)
-        return ProcessResponse(reply=reply, language=payload.language, mode="demo")
-
-    reply = generate_live_reply(payload.transcript, payload.language)
-    return ProcessResponse(reply=reply, language=payload.language, mode="live")
+app = create_app()
