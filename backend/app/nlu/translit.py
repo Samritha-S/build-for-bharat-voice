@@ -49,7 +49,7 @@ _TAM_CONSONANTS = {
     "க": "k", "ங": "n", "ச": "s", "ஜ": "j", "ஞ": "n",
     "ட": "t", "ண": "n", "த": "t", "ந": "n", "ன": "n",
     "ப": "p", "ம": "m", "ய": "y", "ர": "r", "ற": "r",
-    "ல": "l", "ள": "l", "ழ": "zh", "வ": "v",
+    "ல": "l", "ள": "l", "ழ": "l", "வ": "v",
     "ஷ": "sh", "ஸ": "s", "ஹ": "h",
 }
 
@@ -130,12 +130,14 @@ def transliterate_to_latin(text: str) -> str:
 def phonetic_key(name: str) -> str:
     """Compute a script-agnostic phonetic key for a customer name.
 
-    Rules from design.md 6.5:
-    1. Transliterate Devanagari and Tamil to Latin.
-    2. Lowercase; replace sh, ch, z with s; drop h after a consonant.
-    3. Remove all vowels except a leading one.
-    4. Collapse consonant classes: k/g/q/c->K, t/d->T, p/b/f->P, v/w->V.
-    5. Collapse repeated adjacent letters.
+    Rules from design.md 6.5 & tolerance extensions:
+    1. Transliterate Devanagari and Tamil to Latin (Tamil ந்/ன் -> n, ழ்/ல்/ள் -> l).
+    2. Lowercase; map zh -> l; replace sh, ch, z with s.
+    3. Collapse vowel digraphs (oo -> u, aa -> a, ee -> i) and repeated letters (rr, tt, kk).
+    4. Drop 'h' after a consonant (th/t/d -> T).
+    5. Remove all vowels except a leading one.
+    6. Collapse consonant classes: k/g/q/c->K, t/d->T, p/b/f->P (rb/rp -> RP), v/w->V.
+    7. Collapse repeated adjacent letters.
     """
     if not name or not name.strip():
         return ""
@@ -145,9 +147,17 @@ def phonetic_key(name: str) -> str:
     if not latin:
         return ""
 
+    # Map Latin 'zh' (Tamil ழ transliteration) to 'l' before 'z' -> 's'
+    latin = latin.replace("zh", "l")
     latin = latin.replace("sh", "s").replace("ch", "s").replace("z", "s")
-    # Drop 'h' that follows a consonant
+
+    # Collapse long vowel digraphs so leading vowels compare equal (aa/a, ee/i, oo/u)
+    latin = latin.replace("oo", "u").replace("aa", "a").replace("ee", "i")
+
+    # Collapse doubled letters (e.g., rr, tt, kk) before and after h-dropping
+    latin = re.sub(r"([a-z])\1+", r"\1", latin)
     latin = re.sub(r"([bcdfgjklmnpqrstvwxyz])h", r"\1", latin)
+    latin = re.sub(r"([a-z])\1+", r"\1", latin)
 
     vowels = set("aeiou")
     class_map = {

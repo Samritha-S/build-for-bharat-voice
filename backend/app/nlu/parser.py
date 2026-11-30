@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from app.nlu.lexicon import load_lexicon, load_numbers_data
 from app.nlu.names import (
     _levenshtein,
+    extract_leftover_tokens,
     extract_name,
     strip_tamil_case_suffix,
     strip_tamil_currency_suffix,
@@ -16,7 +17,10 @@ from app.nlu.translit import phonetic_key
 
 _SELF_PRONOUNS = {"i", "me", "my", "main", "मैं", "நான்"}
 _AMBIGUOUS_UDHAR_TOKEN = "उधर"
-_AMOUNT_REQUIRED_PAYMENT_WORDS = {"வந்தது", "வந்ததுங்க", "வந்திருக்கு"}
+_AMOUNT_REQUIRED_PAYMENT_WORDS = {
+    "வந்தது", "வந்துச்சு", "வந்ததுங்க", "வந்திருக்கு",
+    "vandhuchu", "vandhadhu", "vanthuchu", "vanthathu",
+}
 _WAKE_PHONETIC_KEYS = {"KT", "KNK"}
 _WAKE_EXACT_TOKENS = {
     "खाता", "खाते", "बही", "बहीखाता", "कथा", "काटा",
@@ -41,7 +45,9 @@ _TRAILING_CONFIRM_WORDS = {
 } | _TRAILING_LARGE_CONFIRM_WORDS
 _WEAK_OWE_MISHEARINGS = {"iwe", "oh", "ow", "o", "oe", "owl"}
 _STRUCTURAL_QUESTION_WORDS = {
-    "what", "kitna", "कितना", "kitni", "कितनी", "எவ்வளவு", "evvalavu",
+    "what", "kitna", "कितना", "kitni", "कितनी",
+    "எவ்வளவு", "எவ்ளோ", "எத்தனை",
+    "evvalavu", "evlo", "evalo", "ethana",
 }
 ALL_SUPPORTED_LANGUAGES: tuple[str, ...] = ("en-IN", "hi-IN", "ta-IN")
 
@@ -91,6 +97,7 @@ class ParsedUtterance:
     candidate_name: str | None = None
     trailing_confirm: bool = False
     trailing_large_confirm: bool = False
+    leftover_tokens: tuple[str, ...] = ()
 
 
 def _build_keyword_sets(language: str) -> dict[str, set[str]]:
@@ -129,6 +136,27 @@ def _is_currency_word(token: str, currency_words: set[str]) -> bool:
     return stripped != token and (
         stripped in currency_words or fold_tamil_variants(stripped) in currency_words
     )
+
+
+def _is_fuzzy_post_amount_currency(
+    token: str,
+    known_customer_keys: set[str] | None = None,
+) -> bool:
+    """Match a post-amount currency word whose phonetic key starts with RP/RB (<= 3 consonants).
+
+    Examples: rupee, rupai, rupaya, rubay, rubaya, ruba, rupa, ரூபாய், ரூபா, ருபாய்.
+    Never matches a token whose phonetic key matches a known customer (e.g. 'Rupesh').
+    """
+    raw_key = phonetic_key(token)
+    if known_customer_keys and raw_key and raw_key in known_customer_keys:
+        return False
+
+    cleaned = strip_tamil_currency_suffix(token)
+    key = phonetic_key(cleaned)
+    if known_customer_keys and key and key in known_customer_keys:
+        return False
+
+    return bool(key) and key.startswith(("RP", "RB")) and 2 <= len(key) <= 3
 
 
 def _starts_with_combining_mark(text: str) -> bool:
@@ -354,6 +382,7 @@ def _parse_single(
     language: str,
     expecting: str,
     pending: dict | None,
+    known_customer_keys: set[str] | None = None,
 ) -> ParsedUtterance:
     norm = normalize_text(text)
     raw_tokens = tokenize(text)
@@ -435,6 +464,14 @@ def _parse_single(
     excluded_indices: set[int] = set()
     if amount_match is not None:
         excluded_indices.update(range(amount_match.start, amount_match.end))
+        # STEP 3: Fuzzy post-amount currency (strictly the token directly after the amount,
+        # never before the amount, and never if it matches a known customer)
+        post_amt_idx = amount_match.end
+        if post_amt_idx < len(tokens):
+            post_tok = tokens[post_amt_idx]
+            if _is_fuzzy_post_amount_currency(post_tok, known_customer_keys):
+                excluded_indices.add(post_amt_idx)
+                effective_currency_words = effective_currency_words | {post_tok}
 
     # H2: Detect trailing confirm word at the end of a command ("Ramesh 200 credit yes/save/confirm")
     has_trailing_confirm = False
@@ -652,7 +689,10 @@ def _parse_single(
     name_known = all_known | balance_phrase_tokens | _STRUCTURAL_QUESTION_WORDS | {"how", "much"}
     if expecting in ("slot_type", "choose"):
         name_known = name_known | ordinal_words
-    name = extract_name(tokens, excluded_indices, name_known, kw["honorifics"])
+    leftovers = tuple(
+        extract_leftover_tokens(tokens, excluded_indices, name_known, kw["honorifics"])
+    )
+    name = " ".join(leftovers[:3]) if leftovers else None
 
     # 4. Show customer's khata (R21.1: "Show Ramesh's khata", "Ramesh ka khata dikhao", "ரமேஷ் கணக்கு காட்டு")
     if (token_set & show_words) and name and amount is None:
@@ -662,6 +702,7 @@ def _parse_single(
             missing=[],
             confidence=0.90,
             normalized_text=norm,
+            leftover_tokens=leftovers,
         )
 
     # 5A. Balance query (keyword): balance word/phrase AND a name AND no amount
@@ -673,6 +714,7 @@ def _parse_single(
             missing=[],
             confidence=round(conf, 2),
             normalized_text=norm,
+            leftover_tokens=leftovers,
         )
 
     # 5B. Structural balance query: question phrase ("how much", "what", "kitna", "कितना",
@@ -692,6 +734,7 @@ def _parse_single(
             missing=[],
             confidence=0.80,
             normalized_text=norm,
+            leftover_tokens=leftovers,
         )
 
     # 6. Determine entry type (credit vs payment)
@@ -878,6 +921,7 @@ def _parse_single(
             normalized_text=norm,
             trailing_confirm=bool(is_complete and has_trailing_confirm),
             trailing_large_confirm=bool(is_complete and has_trailing_large_confirm),
+            leftover_tokens=leftovers,
         )
 
     # 9. Balance query even without a name (missing=["name"]) — strong balance words only
@@ -901,6 +945,7 @@ def _parse_single(
             if not (token_set & (kw["today_words"] | kw["total_words"] | top_owed_words))
             else None
         ),
+        leftover_tokens=leftovers,
     )
 
 
@@ -976,15 +1021,20 @@ def parse_utterance(
     expecting: str = "command",
     alternatives: list[str] | None = None,
     pending: dict | None = None,
+    known_customer_keys: set[str] | None = None,
 ) -> ParsedUtterance:
     """Parse primary text and optional browser alternatives, keeping the highest confidence."""
     candidates = [text]
     if alternatives:
         candidates.extend(alt for alt in alternatives if alt and alt != text)
 
-    best = _parse_single(candidates[0], language, expecting, pending)
+    best = _parse_single(
+        candidates[0], language, expecting, pending, known_customer_keys
+    )
     for alt in candidates[1:]:
-        parsed = _parse_single(alt, language, expecting, pending)
+        parsed = _parse_single(
+            alt, language, expecting, pending, known_customer_keys
+        )
         if parsed.confidence > best.confidence:
             best = parsed
     return best
@@ -997,6 +1047,7 @@ def parse_utterance_multilang(
     expecting: str = "command",
     alternatives: list[str] | None = None,
     pending: dict | None = None,
+    known_customer_keys: set[str] | None = None,
 ) -> tuple[ParsedUtterance, str]:
     """Parse `text` across `languages_to_try` (default all three, `language` first).
 
@@ -1025,6 +1076,7 @@ def parse_utterance_multilang(
         expecting=expecting,
         alternatives=alternatives,
         pending=pending,
+        known_customer_keys=known_customer_keys,
     )
     best_lang = first_lang
 
@@ -1038,6 +1090,7 @@ def parse_utterance_multilang(
             expecting=expecting,
             alternatives=alternatives,
             pending=pending,
+            known_customer_keys=known_customer_keys,
         )
         if cand_parsed.intent != "UNKNOWN" and (
             best_parsed.intent == "UNKNOWN"

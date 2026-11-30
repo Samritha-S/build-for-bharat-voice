@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice Khata — Pitch Deck (Speak. It gets written.)</title>
+  <style>
+    @font-face {
+      font-family: "Tiro Devanagari Hindi";
+      font-style: normal;
+      font-weight: 400;
+      src: url("../frontend/public/fonts/tiro-devanagari-hindi-devanagari-400-normal.woff2") format("woff2"),
+           url("../frontend/public/fonts/tiro-devanagari-hindi-latin-400-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Tiro Tamil";
+      font-style: normal;
+      font-weight: 400;
+      src: url("../frontend/public/fonts/tiro-tamil-tamil-400-normal.woff2") format("woff2"),
+           url("../frontend/public/fonts/tiro-tamil-latin-400-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Hind";
+      font-style: normal;
+      font-weight: 400;
+      src: url("../frontend/public/fonts/hind-latin-400-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Hind";
+      font-style: normal;
+      font-weight: 700;
+      src: url("../frontend/public/fonts/hind-latin-700-normal.woff2") format("woff2");
+    }
+
+    :root {
+      --cloth: #4E1812;
+      --cloth-dark: #3A110D;
+      --cloth-shadow: #2B0C09;
+      --paper: #EAE0B5;
+      --paper-edge-1: #D8CC98;
+      --paper-edge-2: #C5B77E;
+      --slip: #F7F1D8;
+      --ink: #14284B;
+      --ink-muted: #46556E;
+      --rule: #B4372B;
+      --udhaar: #A62F24;
+      --jama: #2D6A4F;
+      --brass: #C9962B;
+      --brass-rim: #966D1B;
+      --serif: "Tiro Devanagari Hindi", "Tiro Tamil", Georgia, serif;
+      --sans: "Hind", "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #2B0C09;
+      font-family: var(--sans);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+      padding: 28px 16px;
+    }
+    .print-bar {
+      color: var(--slip);
+      font-size: 14px;
+      background: var(--cloth-dark);
+      border: 1px solid var(--brass);
+      padding: 10px 18px;
+    }
+    .slide {
+      position: relative;
+      width: 1280px;
+      height: 720px;
+      overflow: hidden;
+      page-break-after: always;
+      break-after: page;
+    }
+    .slide--cloth { background-color: var(--cloth); color: var(--slip); }
+    .slide--paper { background-color: var(--paper); color: var(--ink); }
+    .double-vmargin {
+      position: absolute;
+      top: 52px;
+      bottom: 0;
+      left: 54px;
+      width: 6px;
+      border-left: 1.5px solid var(--rule);
+      border-right: 1.5px solid var(--rule);
+    }
+    .spine-top {
+      height: 52px;
+      background: var(--cloth);
+      border-bottom: 2px solid var(--brass);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 48px;
+      color: var(--slip);
+      font-size: 14px;
+    }
+    .spine-top strong { font-family: var(--serif); font-weight: 400; font-size: 18px; }
+    .spine-sec { color: var(--brass); font-weight: 700; margin-left: 10px; }
+    .slide-body { padding: 24px 52px 36px 84px; height: calc(720px - 52px); display: flex; flex-direction: column; }
+    .slide--cloth .slide-body { padding: 26px 56px 36px 56px; }
+    h1, h2, h3, .serif { font-family: var(--serif); font-weight: 400; font-synthesis: none; }
+    .headline {
+      font-size: 31px;
+      line-height: 1.25;
+      padding-bottom: 10px;
+      border-bottom: 4px double var(--rule);
+      margin-bottom: 22px;
+    }
+    .slide--cloth .headline { border-bottom-color: var(--brass); color: var(--slip); }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; flex: 1; }
+    .grid-2x2 { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 20px; flex: 1; }
+    .parchi-card {
+      background: var(--slip);
+      color: var(--ink);
+      border: 1px solid var(--paper-edge-1);
+      border-left: 6px solid var(--rule);
+      box-shadow: 3px 3px 0 var(--paper-edge-1), 6px 6px 0 var(--paper-edge-2);
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .parchi-card.jama { border-left-color: var(--jama); }
+    .parchi-card.udhaar { border-left-color: var(--udhaar); }
+    .parchi-card.ink { border-left-color: var(--ink); }
+    .parchi-card.brass { border-left-color: var(--brass); }
+    .tag { font-size: 13px; font-weight: 700; color: var(--rule); }
+    .stat-num { font-family: var(--serif); font-size: 44px; color: var(--udhaar); line-height: 1.05; }
+    .stat-num.ink { color: var(--ink); }
+    .cite { font-size: 12px; color: var(--ink-muted); margin-top: auto; font-style: italic; }
+    .stamp {
+      display: inline-block;
+      border: 4px double var(--rule);
+      color: var(--rule);
+      font-family: var(--serif);
+      padding: 4px 14px;
+      font-size: 18px;
+      transform: rotate(-6deg);
+    }
+    .seal-disc {
+      width: 156px;
+      height: 156px;
+      border-radius: 50%;
+      background: var(--brass);
+      border: 6px solid var(--brass-rim);
+      box-shadow: inset 0 3px 0 var(--cloth-shadow), 0 4px 0 var(--cloth-shadow);
+      color: var(--cloth);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--serif);
+      font-size: 24px;
+    }
+    table.cmp { width: 100%; border-collapse: collapse; background: var(--paper); color: var(--ink); font-size: 15px; }
+    table.cmp th, table.cmp td { padding: 11px 14px; border: 1px solid var(--paper-edge-2); text-align: left; }
+    table.cmp th { background: var(--cloth-dark); color: var(--slip); font-family: var(--serif); font-size: 17px; }
+    table.cmp th.vk { background: var(--brass); color: var(--cloth); }
+    table.cmp td.vk { background: var(--slip); color: var(--jama); font-weight: 700; }
+    @page { size: 1280px 720px; margin: 0; }
+    @media print {
+      body { background: none; padding: 0; gap: 0; }
+      .print-bar { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-bar">
+    <strong>Voice Khata Pitch Deck (16:9)</strong> — Press <strong>Ctrl + P</strong> -&gt; Destination: <strong>Save as PDF</strong> (Layout: Landscape, Background graphics: ON) for an instant submission PDF, or edit <code>Voice_Khata_Pitch_Deck.pptx</code> in PowerPoint.
+  </div>
+
+  <!-- SLIDE 1 -->
+  <section class="slide slide--cloth">
+    <div style="position:absolute; inset:28px; border:2px solid var(--brass); display:flex; align-items:center; justify-content:space-between; padding:48px 68px;">
+      <div class="parchi-card" style="width:740px; padding:34px 38px; gap:14px;">
+        <div class="tag">Build for Bharat · Livelihoods &amp; Small Business</div>
+        <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+          <div>
+            <h1 style="font-size:64px; color:var(--ink); line-height:1.05;">Voice Khata</h1>
+            <p class="serif" style="font-size:30px; color:var(--udhaar); margin-top:4px;">खाता &nbsp;·&nbsp; கணக்கு</p>
+          </div>
+          <span class="stamp">Zero Typing</span>
+        </div>
+        <h2 style="font-size:30px; color:var(--ink); margin-top:6px;">Speak. It gets written.</h2>
+        <p style="font-size:18px; color:var(--ink-muted);">बोलिए, लिख जाएगा। &nbsp;·&nbsp; பேசுங்கள், எழுதிவிடும்.</p>
+        <p style="font-size:17px; line-height:1.45; margin-top:6px;">
+          The hands-free, noise-immune voice bahi-khata built for India's <strong>13 million kirana counters</strong> — across English, Hindi, and Tamil, with zero API keys.
+        </p>
+        <p style="font-size:14px; color:var(--ink-muted); border-top:1px solid var(--paper-edge-1); padding-top:10px; margin-top:6px;">
+          <strong>Samritha S</strong> &nbsp;·&nbsp; Deterministic NLU · 376 Automated Tests Passing
+        </p>
+      </div>
+      <div style="display:flex; flex-direction:column; align-items:center; gap:18px; width:280px; text-align:center;">
+        <div class="seal-disc">SPEAK</div>
+        <p style="font-size:18px; font-weight:700; color:var(--slip);">One tap starts the shift.</p>
+        <p style="font-size:15px; color:#D8CCA3; line-height:1.4;">100% hands-free for every customer after.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 2 -->
+  <section class="slide slide--paper">
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· The Problem</span></div><div>English &nbsp; हिन्दी &nbsp; தமிழ் &nbsp; · &nbsp; 2 / 10</div></div>
+    <div class="double-vmargin"></div>
+    <div class="slide-body">
+      <h2 class="headline">7:30 PM at the Counter: UPI Digitised Cash, Not Neighbourhood Udhaar</h2>
+      <div style="background:var(--cloth); color:var(--slip); border-left:5px solid var(--brass); padding:14px 22px; margin-bottom:20px; font-size:17px;">
+        <span class="serif" style="color:var(--brass); font-size:20px;">"Ramesh bhai, write ₹200 in my khata — I'm late for the bus!"</span>
+        &nbsp; Six people are in queue. Hands are dusty with atta and coins. Why do typing apps fail right here?
+      </div>
+      <div class="grid-3">
+        <div class="parchi-card udhaar">
+          <div class="tag" style="color:var(--udhaar);">01 · Hands Full, Queue Waiting</div>
+          <h3 style="font-size:22px;">35 Seconds Is Too Slow</h3>
+          <p style="font-size:15.5px; line-height:1.45;">Unlocking a phone, searching a contact, and typing into 4 form fields takes two clean hands and 35+ seconds during peak rush.</p>
+          <p style="font-size:15.5px; line-height:1.45;">So the shopkeeper says <em>"I'll write it tonight"</em> — and by 10 PM, entries are forgotten forever.</p>
+        </div>
+        <div class="parchi-card">
+          <div class="tag">02 · Paper Khatas Bleed Quietly</div>
+          <h3 style="font-size:22px;">Torn Pages &amp; Disputed Dues</h3>
+          <p style="font-size:15.5px; line-height:1.45;">Oil stains, monsoon damp, and mental-math errors corrupt multi-month paper registers.</p>
+          <p style="font-size:15.5px; line-height:1.45;">Answering <em>"How much does Ramesh owe?"</em> means flipping 40 pages while the counter stalls.</p>
+        </div>
+        <div class="parchi-card ink">
+          <div class="tag" style="color:var(--ink);">03 · Wrong Language &amp; Environment</div>
+          <h3 style="font-size:22px;">Built for Desks, Not Bazaars</h3>
+          <p style="font-size:15.5px; line-height:1.45;">Existing digital ledger apps assume Latin spelling, English UI literacy, and quiet rooms.</p>
+          <p style="font-size:15.5px; line-height:1.45;">Shopkeepers speak Tamil, Hindi, Hinglish, and Tanglish amidst street noise and customer chatter.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 3 -->
+  <section class="slide slide--paper">
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Who Suffers</span></div><div>3 / 10</div></div>
+    <div class="double-vmargin"></div>
+    <div class="slide-body">
+      <h2 class="headline">Who Bears the Cost: Suresh in Salem — and 63 Million Micro-Merchants</h2>
+      <div style="display:grid; grid-template-columns: 1.05fr 1fr; gap:24px; flex:1;">
+        <div style="background:var(--cloth); color:var(--slip); border:2px solid var(--brass); padding:26px 28px; display:flex; flex-direction:column; gap:12px;">
+          <div style="color:var(--brass); font-size:13px; font-weight:700;">Primary User · Behind the Counter</div>
+          <h3 style="font-size:28px; color:var(--slip);">Suresh, 45 — Kirana Owner, Salem</h3>
+          <p class="serif" style="font-size:19px; color:var(--brass);">"கார்த்திக்குக்கு அறுநூறு ரூபாய் கடன் போடு — hands are full, four customers are waiting."</p>
+          <p style="font-size:15.5px; line-height:1.5;">• 14-hour shifts; 60–100 micro-credit &amp; payment entries daily<br/>• Thinks and speaks in Tamil &amp; colloquial Tanglish<br/>• Budget Android phone propped beside the weighing scale<br/>• Supports his household on thin 8%–12% net grocery margins</p>
+          <p style="font-size:15.5px; color:var(--brass); font-weight:700; margin-top:auto;">Needs: &lt; 5s hands-free entry &amp; instant spoken baaki without touching the screen.</p>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:20px;">
+          <div class="parchi-card jama" style="flex:1;">
+            <div class="tag" style="color:var(--jama);">Secondary User · Shared Family Counter</div>
+            <h3 style="font-size:22px;">Spouse, Parent, or Helper — Zero Login</h3>
+            <p style="font-size:15px; line-height:1.45;">Steps behind the same phone during rush hours, mixing Hindi, Tamil, or English (<em>"Ramesh paid 100"</em>) — matching the exact same customer with zero training.</p>
+          </div>
+          <div class="parchi-card" style="flex:1;">
+            <div class="tag">Every Credit-Driven Livelihood in Bharat</div>
+            <h3 style="font-size:22px;">Beyond Groceries</h3>
+            <p style="font-size:15px; line-height:1.45;">Tea &amp; tiffin stalls · Vegetable &amp; fruit carts · Dairy booths · Tailors &amp; ironwalas · Rural medical &amp; agro-input counters · Wholesale mandi agents.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 4 -->
+  <section class="slide slide--paper">
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Statistics of Loss</span></div><div>4 / 10</div></div>
+    <div class="double-vmargin"></div>
+    <div class="slide-body">
+      <h2 class="headline">The Silent Bleed: One Forgotten ₹200 Entry Wipes Out ₹2,000 of Sales</h2>
+      <div class="grid-2x2">
+        <div class="parchi-card ink">
+          <div class="stat-num ink">12M – 13M Stores</div>
+          <h3 style="font-size:20px;">~88% of India's Retail Trade &amp; ~11% of GDP</h3>
+          <p style="font-size:14.5px; line-height:1.4;">Traditional neighbourhood kiranas remain the backbone of Indian consumption — anchored on informal household <em>udhaar</em>.</p>
+          <div class="cite">Source: Invest India, Redseer &amp; McKinsey Indian Retail Reports</div>
+        </div>
+        <div class="parchi-card udhaar">
+          <div class="stat-num">5% – 15% Leakage</div>
+          <h3 style="font-size:20px;">Unrecovered Udhaar vs. 8%–12% Net Margins</h3>
+          <p style="font-size:14.5px; line-height:1.4;">Unrecorded rush-hour credit and disputed paper entries bleed 5%–15% of extended udhaar directly out of net family income.</p>
+          <div class="cite">Source: Indian Micro-Retail &amp; Digital Khata Ecosystem Studies</div>
+        </div>
+        <div class="parchi-card udhaar">
+          <div class="stat-num">10 – 20 Sales Erased</div>
+          <h3 style="font-size:20px;">The Brutal Arithmetic of a ₹100–₹200 Basket</h3>
+          <p style="font-size:14.5px; line-height:1.4;">At a 10% net margin and ₹100–₹200 average basket, <strong>forgetting one ₹200 udhaar destroys the profit of 10 to 20 honest sales</strong>.</p>
+          <div class="cite">Source: Redseer Kirana Average Order Value (₹100–₹200) Analysis</div>
+        </div>
+        <div class="parchi-card ink">
+          <div class="stat-num ink">$530B + 5–10h/wk</div>
+          <h3 style="font-size:20px;">Weekly Tallying Burden &amp; Credit Invisibility</h3>
+          <p style="font-size:14.5px; line-height:1.4;">Owners lose 5–10 hrs/week tallying paper books, while 63M MSMEs face a $530B formal credit gap due to unverified paper cash-flows.</p>
+          <div class="cite">Source: IFC &amp; SIDBI MSME Finance Gap Study / Ministry of MSME</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 5 -->
+  <section class="slide slide--paper">
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· The Solution</span></div><div>5 / 10</div></div>
+    <div class="double-vmargin"></div>
+    <div class="slide-body">
+      <h2 class="headline">One Flow, Zero Typing: Speak -&gt; Confirm Parchi -&gt; "The Write" -&gt; Ask</h2>
+      <div style="display:grid; grid-template-columns: 0.95fr 1.05fr; gap:24px; flex:1;">
+        <div style="background:var(--cloth); padding:22px; display:flex; flex-direction:column; gap:14px; border:2px solid var(--cloth-dark);">
+          <div style="display:flex; align-items:center; gap:18px;">
+            <div class="seal-disc" style="width:86px; height:86px; font-size:16px;">MIC</div>
+            <div>
+              <div style="color:var(--brass); font-weight:700; font-size:14px;">Listening · सुन रहे हैं · கேட்கிறேன்</div>
+              <div class="serif" style="color:var(--slip); font-size:19px; margin-top:4px;">"கார்த்திக்குக்கு அறுநூறு ரூபாய் கடன்"</div>
+            </div>
+          </div>
+          <div class="parchi-card udhaar" style="margin-top:auto;">
+            <div style="display:flex; justify-content:space-between;">
+              <strong class="serif" style="font-size:22px;">Karthik</strong>
+              <span style="font-size:13px; color:var(--ink-muted);">Existing customer (KRTK)</span>
+            </div>
+            <div class="serif" style="font-size:40px;">₹ 600 <span style="font-size:20px; color:var(--udhaar);">Udhaar / கடன்</span></div>
+            <div style="height:4px; background:var(--rule); width:72%;"></div>
+            <p style="font-size:13.5px; color:var(--ink-muted);"><em>Spoken: "Karthik, 600 rupees, credit. Saving."</em> (3s veto — say "No, 500" to correct)</p>
+          </div>
+        </div>
+        <div class="parchi-card" style="background:var(--paper); justify-content:space-between;">
+          <div style="display:flex; justify-content:space-between; align-items:baseline; border-bottom:4px double var(--rule); padding-bottom:8px;">
+            <span class="serif" style="font-size:24px;">Total baaki</span>
+            <span class="serif" style="font-size:30px; color:var(--udhaar);">₹ 2,950</span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px; font-size:17px;" class="serif">
+            <div style="background:var(--slip); padding:8px 10px; display:flex; justify-content:space-between; align-items:center;">
+              <span>Karthik <small style="color:var(--udhaar);">+ ₹600 Udhaar</small></span>
+              <span><s>₹850</s> &nbsp; <strong style="color:var(--udhaar);">₹ 1,450 Baaki</strong></span>
+            </div>
+            <div style="padding:6px 10px; display:flex; justify-content:space-between;"><span>Sunita</span><span style="color:var(--udhaar);">₹ 1,200 Baaki</span></div>
+            <div style="padding:6px 10px; display:flex; justify-content:space-between;"><span>Ramesh</span><span style="color:var(--udhaar);">₹ 300 Baaki</span></div>
+            <div style="padding:6px 10px; display:flex; justify-content:space-between;"><span>Abdul</span><span style="color:var(--jama);">₹ 0 (Clear)</span></div>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--rule); padding-top:10px;">
+            <div style="font-size:14px;">Ask aloud: <strong>"How much does Ramesh owe?"</strong> · <strong>"இன்றைய மொத்தம்"</strong> · <strong>"Who owes the most?"</strong></div>
+            <span class="stamp">दर्ज हुआ · Saved</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 6 -->
+  <section class="slide slide--cloth">
+    <div class="slide-body">
+      <div style="display:flex; justify-content:space-between; color:var(--brass); font-size:14px; margin-bottom:6px;">
+        <span><strong>Voice Khata</strong> · Our Biggest Plus Points (1/2)</span><span>6 / 10</span>
+      </div>
+      <h2 class="headline">Why Voice Khata Works Where Generic Voice Assistants Collapse</h2>
+      <div class="grid-3">
+        <div class="parchi-card brass">
+          <div class="tag">Plus Point 01 · Shop Mode</div>
+          <h3 style="font-size:22px;">Built for a Loud Bazaar</h3>
+          <p style="font-size:15px; line-height:1.45;">• Wake-word gate (<em>"Khata", "खाता", "बही", "கணக்கு", "Hello Khata"</em>) opens a 12s command window.</p>
+          <p style="font-size:15px; line-height:1.45;">• Web Audio proximity gate tracks a 10s noise floor and rejects distant speech below <strong>+8 dB (2.5× floor)</strong>.</p>
+          <p style="font-size:15px; line-height:1.45;">• Silent unknown handling: background talk never triggers annoying spoken error loops.</p>
+        </div>
+        <div class="parchi-card udhaar">
+          <div class="tag" style="color:var(--udhaar);">Plus Point 02 · Tolerant Trilingual NLU</div>
+          <h3 style="font-size:22px;">English + हिन्दी + தமிழ் + Tanglish</h3>
+          <p style="font-size:15px; line-height:1.45;">• Multi-language fallback &amp; silent recognizer probing with 120s manual/voice lock.</p>
+          <p style="font-size:15px; line-height:1.45;">• Handles real spoken variants: <em>"Karrtik 600 rubay kadan"</em>, <em>"Ramesh 100 kuduthar"</em>, <em>"इன்னைக்கு மொத்தம்"</em>, <em>"डेढ़ सौ"</em>, <em>"ஆறு நூறு"</em>.</p>
+          <p style="font-size:15px; line-height:1.45;">• Post-amount fuzzy currency rule drops <em>rubay/rupai/ruba</em> while keeping customer <em>Rupesh</em> safe.</p>
+        </div>
+        <div class="parchi-card jama">
+          <div class="tag" style="color:var(--jama);">Plus Point 03 · Cross-Script Identity</div>
+          <h3 style="font-size:22px;">One Customer Across Every Script</h3>
+          <p style="font-size:15px; line-height:1.45;">• Phonetic key collapses script &amp; spelling variants: <em>Karthik = Karrtik = कार्तिक = கார்த்திக்குக்கு</em> -&gt; <code>KRTK</code>.</p>
+          <p style="font-size:15px; line-height:1.45;">• Known-customer anchoring discards surrounding ASR noise tokens automatically.</p>
+          <p style="font-size:15px; line-height:1.45;">• Near-match guard: <em>Ramesh</em> (<code>RMS</code>) vs <em>Rakesh</em> (<code>RKS</code>) asks <em>"Did you mean Rakesh?"</em>.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 7 -->
+  <section class="slide slide--paper">
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Our Biggest Plus Points (2/2)</span></div><div>7 / 10</div></div>
+    <div class="double-vmargin"></div>
+    <div class="slide-body">
+      <h2 class="headline">Zero API Keys. Zero Numeric Hallucinations. Understood in 3 Seconds.</h2>
+      <div class="grid-3">
+        <div class="parchi-card udhaar">
+          <div class="tag" style="color:var(--udhaar);">Plus Point 04 · Guarded Money Safety</div>
+          <h3 style="font-size:22px;">3-Second Veto &amp; Audit Trail</h3>
+          <p style="font-size:15px; line-height:1.45;">• Trusted entries (existing customer, &lt;= ₹5,000, conf &gt;= 0.85) quick-save with a <strong>3s veto bar</strong> — say <em>"No"</em> or <em>"Change 300"</em> to stop or edit.</p>
+          <p style="font-size:15px; line-height:1.45;">• New customers, near matches, and &gt; ₹1,00,000 (<em>"Say confirm / पक्का / உறுதி"</em>) always require explicit confirmation.</p>
+          <p style="font-size:15px; line-height:1.45;">• Append-only SQLite entries with non-destructive <code>voided_at</code> undo.</p>
+        </div>
+        <div class="parchi-card jama">
+          <div class="tag" style="color:var(--jama);">Plus Point 05 · ₹0 Per-Call Cost</div>
+          <h3 style="font-size:22px;">No Keys, 2-Command Docker Start</h3>
+          <p style="font-size:15px; line-height:1.45;">• Browser Web Speech + deterministic rule/lexicon NLU (&lt; 50 ms server parse, zero paid LLM tokens, zero hallucinated numbers).</p>
+          <p style="font-size:15px; line-height:1.45;">• Runs anywhere via <code>git clone</code> + <code>docker compose up --build</code> with no <code>.env</code> file.</p>
+          <p style="font-size:15px; line-height:1.45;">• Verified by <strong>376 automated pytest tests</strong> + live container smoke test.</p>
+        </div>
+        <div class="parchi-card ink">
+          <div class="tag" style="color:var(--ink);">Plus Point 06 · Cultural Design</div>
+          <h3 style="font-size:22px;">Looks Like the Book It Replaces</h3>
+          <p style="font-size:15px; line-height:1.45;">• Red cloth cover, yellowed ruled paper, blue-black ink, torn parchi, and a pressed brass seal.</p>
+          <p style="font-size:15px; line-height:1.45;">• Self-hosted OFL fonts (<em>Tiro Devanagari Hindi, Tiro Tamil, Hind</em>) — zero external requests.</p>
+          <p style="font-size:15px; line-height:1.45;">• WCAG AA contrast, &gt;= 48 px touch targets, keyboard Space toggle, and strict CSP.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 8 -->
+  <section class="slide slide--paper">
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Architecture &amp; Honest Limits</span></div><div>8 / 10</div></div>
+    <div class="double-vmargin"></div>
+    <div class="slide-body">
+      <h2 class="headline">Stateless Deterministic Core + Transparent Engineering Limits</h2>
+      <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:16px; margin-bottom:22px;">
+        <div style="background:var(--cloth); color:var(--slip); border:2px solid var(--brass); padding:16px;">
+          <h3 style="color:var(--brass); font-size:19px; margin-bottom:6px;">1. Chrome Browser</h3>
+          <p style="font-size:14px; line-height:1.45;">Web Speech STT/TTS<br/>Web Audio +8 dB Gate<br/>Hands-Free Session Loop<br/>Zero-Inline-Style ES Modules</p>
+        </div>
+        <div class="parchi-card" style="padding:16px;">
+          <h3 style="color:var(--rule); font-size:19px;">2. Nginx (:80)</h3>
+          <p style="font-size:14px; line-height:1.45;">Static Assets &amp; WOFF2 Fonts<br/>Strict CSP &amp; Security Hdrs<br/>Proxies <code>/api/*</code> &amp; <code>/health</code><br/><code>APP_PORT</code> Configurable</p>
+        </div>
+        <div class="parchi-card jama" style="padding:16px;">
+          <h3 style="color:var(--jama); font-size:19px;">3. FastAPI + NLU</h3>
+          <p style="font-size:14px; line-height:1.45;">Normalize &amp; Indian Numbers<br/>JSON Lexicons (en / hi / ta)<br/>Phonetic Name Anchoring<br/>&lt; 50 ms Pure Functions</p>
+        </div>
+        <div class="parchi-card ink" style="padding:16px;">
+          <h3 style="color:var(--ink); font-size:19px;">4. SQLite WAL</h3>
+          <p style="font-size:14px; line-height:1.45;">Named Volume <code>khata_data</code><br/><code>customers</code> + <code>aliases</code><br/>Append-Only <code>entries</code><br/>Idempotent <code>client_request_id</code></p>
+        </div>
+      </div>
+      <div class="parchi-card" style="flex:1;">
+        <h3 style="font-size:21px; color:var(--ink);">What It Depends On &amp; Known Prototype Limits (Stated Plainly)</h3>
+        <p style="font-size:15px; line-height:1.5;">
+          • <strong>Chrome &amp; Internet:</strong> Web Speech API is free and key-free, but requires Chrome and an active internet connection (typed fallback works offline/any browser).<br/>
+          • <strong>Device Voices:</strong> Android Chrome includes Hindi &amp; Tamil voices; desktop Windows often lacks a Tamil voice, falling back cleanly to on-screen text.<br/>
+          • <strong>Whole Rupees &amp; Speaker Gate:</strong> Supports whole rupees (₹1–₹1,00,00,000) and proximity loudness gating rather than biometric speaker identification.<br/>
+          • <strong>Focused Single-Shop Scope:</strong> No login wall or multi-tenant cloud clutter in the prototype — built to nail the core counter flow first.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 9 -->
+  <section class="slide slide--paper">
+    <div class="spine-top"><div><strong>Voice Khata</strong><span class="spine-sec">· Where We Will Scale</span></div><div>9 / 10</div></div>
+    <div class="double-vmargin"></div>
+    <div class="slide-body">
+      <h2 class="headline">Where We Scale: From Counter Book to Bharat's Voice Commerce Rail</h2>
+      <div class="grid-2x2">
+        <div class="parchi-card ink">
+          <div class="tag" style="color:var(--ink);">Horizon 1 · 0–3 Months</div>
+          <h3 style="font-size:21px;">10+ Bharat Languages &amp; Offline Edge ASR</h3>
+          <p style="font-size:14.8px; line-height:1.45;">Because lexicons are pure JSON data, adding <strong>Telugu, Kannada, Malayalam, Marathi, Bengali &amp; Gujarati</strong> takes one lexicon file per language — paired with quantized on-device Whisper/Sherpa ASR for zero-signal rural haats.</p>
+        </div>
+        <div class="parchi-card jama">
+          <div class="tag" style="color:var(--jama);">Horizon 2 · 3–6 Months</div>
+          <h3 style="font-size:21px;">Voice-to-WhatsApp Parchi &amp; UPI Soundbox Loop</h3>
+          <p style="font-size:14.8px; line-height:1.45;">Say <em>"Send Ramesh his baaki"</em> to send a vernacular WhatsApp slip with a 1-tap UPI link, and auto-reconcile <code>jama</code> entries when the counter UPI Soundbox confirms payment.</p>
+        </div>
+        <div class="parchi-card">
+          <div class="tag">Horizon 3 · 6–12 Months</div>
+          <h3 style="font-size:21px;">Wholesale Mandis, Dairies &amp; Van Networks</h3>
+          <p style="font-size:14.8px; line-height:1.45;">Expand to agricultural mandi <em>arthiyas</em>, cooperative milk collection centres, and FMCG delivery vans recording hundreds of rapid hands-free credit drops at dawn.</p>
+        </div>
+        <div class="parchi-card udhaar">
+          <div class="tag" style="color:var(--udhaar);">Horizon 4 · 12–24 Months</div>
+          <h3 style="font-size:21px;">Closing the $530B Credit Gap (OCEN + ONDC)</h3>
+          <p style="font-size:14.8px; line-height:1.45;">Consent-shared, append-only ledger trails turn invisible kiranas into bankable businesses via <strong>OCEN / Account Aggregator</strong> sachet working-capital loans and voice-first <strong>ONDC</strong> cataloguing.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 10 -->
+  <section class="slide slide--cloth">
+    <div class="slide-body">
+      <div style="display:flex; justify-content:space-between; color:var(--brass); font-size:14px; margin-bottom:6px;">
+        <span><strong>Voice Khata</strong> · Why We Win</span><span>10 / 10</span>
+      </div>
+      <h2 class="headline">Software Finally Learned How to Listen to the Kirana Counter</h2>
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th>Counter Reality at 7:30 PM</th>
+            <th>Paper Bahi-Khata</th>
+            <th>Typing Khata Apps</th>
+            <th class="vk">Voice Khata</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Time to log 1 udhaar</strong></td><td>~20s (needs pen &amp; dry hand)</td><td>35s+ (unlock, search, type)</td><td class="vk">&lt; 5s hands-free by voice</td></tr>
+          <tr><td><strong>Noisy shop floor</strong></td><td>Manual</td><td>Manual typing</td><td class="vk">Shop Mode + 8 dB Gate + Wake Word</td></tr>
+          <tr><td><strong>Tamil + Hindi + Tanglish</strong></td><td>Handwritten only</td><td>Single-script UI menus</td><td class="vk">Auto-Language + Cross-Script Keys</td></tr>
+          <tr><td><strong>Safety against mistakes</strong></td><td>Pages tear, ink fades</td><td>Silent fat-finger typos</td><td class="vk">Spoken Parchi + 3s Veto + Void Audit</td></tr>
+          <tr><td><strong>Setup &amp; AI Cost</strong></td><td>₹50 notebook</td><td>Login walls &amp; upsells</td><td class="vk">₹0 API cost · 2-cmd Docker · No keys</td></tr>
+        </tbody>
+      </table>
+      <div style="margin-top:auto; background:var(--cloth-dark); border:2px solid var(--brass); padding:20px 28px; display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <p class="serif" style="font-size:23px; color:var(--slip);">"63 million micro-merchants don't need another form to type into. They just need their khata to listen."</p>
+          <p style="font-size:15px; color:var(--brass); font-weight:700; margin-top:6px;">Speak. It gets written. &nbsp;·&nbsp; github.com/Samritha-S/build-for-bharat-voice</p>
+        </div>
+        <div class="seal-disc" style="width:94px; height:94px; font-size:17px;">KHATA</div>
+      </div>
+    </div>
+  </section>
+</body>
+</html>

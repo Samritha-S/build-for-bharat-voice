@@ -2,46 +2,60 @@
   "credit_words": [
     "udhaar", "udhar", "udhari", "udhaari", "उधार", "उधारी", "उधर",
     "credit", "क्रेडिट", "கிரெடிட்", "owe", "owes", "debit", "given",
-    "கடன்", "கடனா", "கடன", "kadan", "kadana"
+    "கடன்", "கடனா", "கடனாக", "கடன", "kadan", "kadana", "kadanaga"
   ],
   "payment_words": [
     "jama", "jamaa", "jamai", "jamayi", "जमा", "जमाई",
     "payment", "पेमेंट", "பேமெண்ட்", "பணம்", "வந்ததா",
     "diye", "diya", "दिए", "दिये", "दिया",
     "paid", "पेड", "பெய்ட்", "pay", "received", "रिसीव्ड", "receive", "returned", "settled",
-    "வரவு", "வரவா", "varavu", "கொடுத்தார்", "கொடுத்தான்"
+    "வரவு", "வரவா", "varavu",
+    "கொடுத்தார்", "கொடுத்தான்", "கொடுத்தாங்க", "குடுத்தார்", "குடுத்தாங்க",
+    "kuduthar", "koduthar", "kuduthaanga", "koduthaanga", "kuduthan", "koduthan", "kattinar", "kattittar"
   ],
   "balance_words": [
     "baaki", "baki", "paaki", "pakki", "balance", "बैलेंस", "பேலன்ஸ்",
     "owe", "owes", "owed", "iwe", "oh", "ow", "o", "oe", "i owe", "owl",
-    "pending", "due", "how much"
+    "pending", "due", "how much",
+    "evlo", "evvalavu", "evalo", "ethana", "எவ்வளவு", "எவ்ளோ", "எத்தனை",
+    "kitna", "kitni", "कितना", "कितनी"
   ],
-  "today_words": ["aaj", "today", "todays", "indru", "indraya"],
+  "today_words": ["aaj", "today", "todays", "indru", "indraya", "innaikku"],
   "total_words": ["total", "टोटल", "டோட்டல்", "summary", "kul", "motham"],
   "undo_words": ["undo", "अनडू", "அன்டூ", "remove", "delete", "revert", "hatao", "hata", "neekku", "nikku"],
   "yes_words": [
     "yes", "यस", "எஸ்", "yeah", "yep", "yup", "ok", "okay", "sure",
     "save", "सेव", "சேவ்",
-    "haan", "हाँ", "हां", "ha", "ji", "aam", "aama", "ஆம்", "sari", "seri", "சரி", "theek", "sahi"
+    "haan", "हाँ", "हां", "ha", "ji", "aam", "aama", "aamaam", "amam", "ஆம்", "ஆமா", "ஆமாம்",
+    "sari", "seri", "சரி", "theek", "sahi"
   ],
   "no_words": [
     "no", "nope", "nah", "cancel", "dont", "not",
     "nahi", "nhi", "नहीं", "नही", "नहि", "नो",
     "இல்லை", "வேண்டாம்", "நோ", "illai", "vendaam", "vendam"
   ],
-  "currency_words": ["rupees", "rupee", "rupaye", "rupaiye", "rupaya", "rs", "₹", "inr"],
+  "currency_words": [
+    "rupees", "rupee", "rupaye", "rupaiye", "rupaya", "rupai", "rubay", "rubaya", "ruba", "rupa",
+    "ruva", "ruvaa", "rs", "₹", "inr",
+    "ரூபாய்", "ரூபாய்க்கு", "ரூபாயை", "ரூபாய்கள்", "ரூபா", "ரூவா", "ரூ", "ருபாய்", "ரூபாயா"
+  ],
   "stop_words": [
     "write", "put", "note", "down", "into",
     "add", "for", "to", "from", "please", "the", "a", "an", "of", "in", "on", "s",
     "last", "entry", "record", "how", "much", "what", "whats", "does", "do", "did", "is", "are", "i", "me", "my",
     "khata", "khate", "bahi", "ledger", "account", "खाता", "खाते", "बही", "கணக்கு", "கணக்கில்",
     "ko", "ku", "kku", "ukku", "ne", "ka", "ki", "ke", "se", "hai", "hain", "tha",
-    "kitna", "kitni", "kitne", "कितना", "कितनी", "எவ்வளவு", "evvalavu"
+    "vandhuchu", "vandhadhu", "vanthuchu", "vanthathu", "வந்தது", "வந்துச்சு",
+    "kitna", "kitni", "kitne", "कितना", "कितनी",
+    "evlo", "evvalavu", "evalo", "ethana", "எவ்வளவு", "எவ்ளோ", "எத்தனை", "என்ன", "enna"
   ],
   "honorifics": [
     "bhai", "bhaiya", "ji", "anna", "akka", "sir", "madam", "uncle", "aunty", "mama", "chacha"
   ],
-  "particles_giver_is_customer": ["paid", "पेड", "பெய்ட்", "ne"],
+  "particles_giver_is_customer": [
+    "paid", "पेड", "பெய்ட்", "ne",
+    "kuduthar", "koduthar", "kuduthaanga", "koduthaanga", "kuduthan", "koduthan", "kattinar", "kattittar"
+  ],
   "particles_giver_is_shop": ["ko"],
   "stop_words_session": [
     "stop", "स्टॉप", "ஸ்டாப்", "bas", "band", "done", "finish", "quit",
@@ -71,7 +85,7 @@
     "most", "highest", "top", "who", "zyada", "jyada", "sabse", "kiska",
     "ज्यादा", "ज़्यादा", "सबसे", "किसका", "அதிக", "அதிகம்", "யார்", "யாருக்கு"
   ],
-  "total_owed_words": ["total", "कुल", "मोटा", "टोटल", "டோட்டல்", "மொத்தம்", "மொத்த"],
+  "total_owed_words": ["total", "कुल", "मोटा", "टोटल", "டோட்டல்", "மொத்தம்", "மொத்த", "motham", "motha"],
   "back_words": ["back", "return", "wapas", "waapas", "वापस", "பின்னால்", "திரும்பு"],
   "correction_words": [
     "change", "correct", "badlo", "badal", "बदलो", "बदल",

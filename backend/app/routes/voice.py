@@ -5,14 +5,17 @@ import sqlite3
 from typing import Any
 
 from app.db import get_db
-from app.nlu.names import CustomerCandidate, NameMatchResult, match_customer_name
+from app.nlu.names import (
+    CustomerCandidate,
+    NameMatchResult,
+    anchor_known_customer,
+)
 from app.nlu.normalize import normalize_text
 from app.nlu.parser import (
     extract_wake_word,
     has_recognised_vocabulary,
     parse_utterance_multilang,
 )
-from app.nlu.translit import phonetic_key
 from app.schemas import (
     CustomerCandidateOut,
     CustomerMatchOut,
@@ -39,76 +42,37 @@ def resolve_spoken_customer(
     conn: sqlite3.Connection,
     name_str: str | None,
     confidence: float,
+    *,
+    leftover_tokens: tuple[str, ...] = (),
+    candidates: list[CustomerCandidate] | None = None,
 ) -> tuple[NameMatchResult, str | None, float]:
-    """Match an extracted name against existing customers, with sub-span fallback for noise.
+    """Anchor on any leftover token or adjacent pair matching a known customer (STEP 2).
 
-    When `name_str` has 2 or more tokens and no exact phonetic-key match, tries each
-    single token and each pair of adjacent tokens against existing customers' phonetic keys:
-    - If exactly one token or pair gives an exact key match with exactly one customer,
-      uses that customer, sets the name slot to the matched token or pair, and lowers
-      confidence by 0.1.
-    - If several customers match, keeps the 'near' behaviour and lists them.
-    - If none match, keeps the current behaviour.
+    - If a single token or adjacent pair exactly matches one known customer's phonetic key,
+      uses that customer and sets `name_str` to the matched span, discarding all other
+      leftover unknown tokens.
+    - If several customers match, keeps `'near'` and lists them.
+    - Only if nothing matches a known customer's exact phonetic key, falls back to joining
+      the leftovers as a new/near name.
     """
-    candidates = list_customer_candidates(conn)
-    base_match = match_customer_name(name_str, candidates)
-    if not name_str or not name_str.strip():
-        return base_match, name_str, confidence
-
-    tokens = name_str.split()
-    full_key = phonetic_key(name_str)
-    has_full_exact = bool(full_key) and any(
-        c.phonetic_key == full_key for c in candidates
+    cust_candidates = (
+        candidates if candidates is not None else list_customer_candidates(conn)
     )
+    if not name_str and not leftover_tokens:
+        return NameMatchResult(status="none"), None, confidence
 
-    if len(tokens) < 2 or has_full_exact:
-        return base_match, name_str, confidence
-
-    sub_spans: list[str] = list(tokens)
-    for i in range(len(tokens) - 1):
-        sub_spans.append(f"{tokens[i]} {tokens[i + 1]}")
-
-    matched_spans: list[tuple[str, dict[int, CustomerCandidate]]] = []
-    all_matched_customers: dict[int, CustomerCandidate] = {}
-
-    for span in sub_spans:
-        span_key = phonetic_key(span)
-        if not span_key:
-            continue
-        exact_for_span: dict[int, CustomerCandidate] = {}
-        for cand in candidates:
-            if cand.phonetic_key == span_key and cand.customer_id not in exact_for_span:
-                exact_for_span[cand.customer_id] = cand
-                if cand.customer_id not in all_matched_customers:
-                    all_matched_customers[cand.customer_id] = cand
-        if exact_for_span:
-            matched_spans.append((span, exact_for_span))
-
-    if len(matched_spans) == 1 and len(all_matched_customers) == 1:
-        matched_span, exact_map = matched_spans[0]
-        only_cand = next(iter(exact_map.values()))
-        new_conf = round(max(0.0, confidence - 0.1), 2)
-        return (
-            NameMatchResult(
-                status="existing",
-                customer_id=only_cand.customer_id,
-                display_name=only_cand.display_name,
-            ),
-            matched_span,
-            new_conf,
-        )
-
-    if len(all_matched_customers) > 1 or len(matched_spans) > 1:
-        return (
-            NameMatchResult(
-                status="near",
-                candidates=tuple(all_matched_customers.values()),
-            ),
-            name_str,
-            confidence,
-        )
-
-    return base_match, name_str, confidence
+    match, anchored_name = anchor_known_customer(
+        list(leftover_tokens), name_str, cust_candidates
+    )
+    tokens_count = len(leftover_tokens) if leftover_tokens else len((name_str or "").split())
+    if (
+        match.status == "existing"
+        and anchored_name
+        and tokens_count >= 2
+        and len(anchored_name.split()) < tokens_count
+    ):
+        confidence = round(max(0.0, confidence - 0.1), 2)
+    return match, anchored_name, confidence
 
 
 @router.post("/interpret", response_model=VoiceInterpretResponse)
@@ -168,37 +132,47 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
         effective_alts = non_empty_rem[1:]
         remaining_out = effective_text
 
-    parsed, detected_lang = parse_utterance_multilang(
-        text=effective_text,
-        language=payload.language,
-        languages_to_try=list(payload.languages_to_try) if payload.languages_to_try else None,
-        expecting=payload.expecting,
-        alternatives=effective_alts,
-        pending=pending_dict,
-    )
-
-    intent = parsed.intent
-    missing = list(parsed.missing)
-    spoken_name = parsed.slots.get("name")
-    name_str = str(spoken_name) if spoken_name is not None else None
-    amount_val = parsed.slots.get("amount")
-    amount_int = int(amount_val) if amount_val is not None else None
-    type_val = parsed.slots.get("type")
-    type_str = str(type_val) if type_val in ("credit", "payment") else None
-    index_val = parsed.slots.get("index")
-    index_int = int(index_val) if index_val is not None else None
-    lang_val = parsed.slots.get("language")
-    lang_str = str(lang_val) if lang_val in ("en-IN", "hi-IN", "ta-IN") else None
-    confidence = parsed.confidence
-
     with get_db() as conn:
+        cust_candidates = list_customer_candidates(conn)
+        known_keys = {c.phonetic_key for c in cust_candidates if c.phonetic_key}
+
+        parsed, detected_lang = parse_utterance_multilang(
+            text=effective_text,
+            language=payload.language,
+            languages_to_try=(
+                list(payload.languages_to_try) if payload.languages_to_try else None
+            ),
+            expecting=payload.expecting,
+            alternatives=effective_alts,
+            pending=pending_dict,
+            known_customer_keys=known_keys,
+        )
+
+        intent = parsed.intent
+        missing = list(parsed.missing)
+        spoken_name = parsed.slots.get("name")
+        name_str = str(spoken_name) if spoken_name is not None else None
+        amount_val = parsed.slots.get("amount")
+        amount_int = int(amount_val) if amount_val is not None else None
+        type_val = parsed.slots.get("type")
+        type_str = str(type_val) if type_val in ("credit", "payment") else None
+        index_val = parsed.slots.get("index")
+        index_int = int(index_val) if index_val is not None else None
+        lang_val = parsed.slots.get("language")
+        lang_str = str(lang_val) if lang_val in ("en-IN", "hi-IN", "ta-IN") else None
+        confidence = parsed.confidence
+
         if (
             intent == "UNKNOWN"
             and payload.expecting == "command"
-            and parsed.candidate_name
+            and (parsed.candidate_name or parsed.leftover_tokens)
         ):
             cand_match, resolved_name, cand_conf = resolve_spoken_customer(
-                conn, parsed.candidate_name, 0.65
+                conn,
+                parsed.candidate_name,
+                0.65,
+                leftover_tokens=parsed.leftover_tokens,
+                candidates=cust_candidates,
             )
             if cand_match.status in ("existing", "near"):
                 intent = "ADD_PENDING"
@@ -212,7 +186,11 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
                 confidence = 0.0
         else:
             match, name_str, confidence = resolve_spoken_customer(
-                conn, name_str, confidence
+                conn,
+                name_str,
+                confidence,
+                leftover_tokens=parsed.leftover_tokens if name_str else (),
+                candidates=cust_candidates,
             )
 
         logger.info(

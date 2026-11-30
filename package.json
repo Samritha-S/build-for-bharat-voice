@@ -1,0 +1,8 @@
+{
+  "name": "voice-khata",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/vercel_build.mjs"
+  }
+}

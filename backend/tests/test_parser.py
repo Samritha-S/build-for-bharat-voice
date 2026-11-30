@@ -1,12 +1,14 @@
 """Table-driven tests for the rule-based voice parser (45+ cases)."""
 
 import pytest
+from app.nlu.names import CustomerCandidate, anchor_known_customer
 from app.nlu.parser import (
     extract_wake_word,
     parse_utterance,
     parse_utterance_multilang,
     split_glued_tokens,
 )
+from app.nlu.translit import phonetic_key
 
 # Columns: (language, text, expecting, expected_intent, expected_name, expected_amount, expected_missing)
 PARSER_CASES: list[tuple[str, str, str, str, str | None, int | None, list[str]]] = [
@@ -272,6 +274,39 @@ PARSER_CASES: list[tuple[str, str, str, str, str | None, int | None, list[str]]]
     ("hi-IN", "अब्दुल खाते में 400 उधार डालो लिखो", "command", "ADD_CREDIT", "अब्दुल", 400, []),
     ("en-IN", "write 200 credit for Ramesh", "command", "ADD_CREDIT", "Ramesh", 200, []),
     ("en-IN", "put note 150 payment Sunita", "command", "ADD_PAYMENT", "Sunita", 150, []),
+
+    # --- Tolerant Tamil & Romanised Tamil (try_sentences.py 25 rows + Romanised Tamil variants) ---
+    ("en-IN", "Karrtik 600 rubay kadan", "command", "ADD_CREDIT", "Karrtik", 600, []),
+    ("en-IN", "Karthik 600 rupai kadan", "command", "ADD_CREDIT", "Karthik", 600, []),
+    ("en-IN", "Ramesh 200 ruba kadan", "command", "ADD_CREDIT", "Ramesh", 200, []),
+    ("en-IN", "sunita 500 rubaya kadan", "command", "ADD_CREDIT", "Sunita", 500, []),
+    ("en-IN", "Ramesh 100 kuduthar", "command", "ADD_PAYMENT", "Ramesh", 100, []),
+    ("en-IN", "Ramesh evlo baaki", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "indru motham", "command", "QUERY_TODAY", None, None, []),
+    ("ta-IN", "கார்த்திக் 600 ரூபாய் கடன்", "command", "ADD_CREDIT", "கார்த்திக்", 600, []),
+    ("ta-IN", "கார்த்திக்குக்கு அறுநூறு ரூபாய் கடன்", "command", "ADD_CREDIT", "கார்த்திக்", 600, []),
+    ("ta-IN", "கார்த்திக் அறுநூறு ரூபா கடன்", "command", "ADD_CREDIT", "கார்த்திக்", 600, []),
+    ("ta-IN", "கார்த்திக் 600 ரூவா கடன்", "command", "ADD_CREDIT", "கார்த்திக்", 600, []),
+    ("ta-IN", "கார்த்திக் ஆறு நூறு ரூபாய் கடன்", "command", "ADD_CREDIT", "கார்த்திக்", 600, []),
+    ("ta-IN", "கார்த்திக் 600 ரூபாய் கடனா போடு", "command", "ADD_CREDIT", "கார்த்திக்", 600, []),
+    ("ta-IN", "ரமேஷ் 100 ரூபாய் குடுத்தாங்க", "command", "ADD_PAYMENT", "ரமேஷ்", 100, []),
+    ("ta-IN", "ரமேஷ் எவ்வளவு பாக்கி", "command", "QUERY_BALANCE", "ரமேஷ்", None, []),
+    ("ta-IN", "ரமேஷ் எவ்ளோ பாக்கி", "command", "QUERY_BALANCE", "ரமேஷ்", None, []),
+    ("ta-IN", "ரமேஷுக்கு எவ்வளவு கடன்", "command", "QUERY_BALANCE", "ரமேஷ்", None, []),
+    ("ta-IN", "சுனிதா 1500 ரூபாய் கடன்", "command", "ADD_CREDIT", "சுனிதா", 1500, []),
+    ("ta-IN", "சுனிதா ஆயிரத்து ஐநூறு ரூபாய் கடன்", "command", "ADD_CREDIT", "சுனிதா", 1500, []),
+    ("ta-IN", "இன்றைய மொத்தம்", "command", "QUERY_TODAY", None, None, []),
+    ("ta-IN", "இன்று மொத்தம் எவ்வளவு", "command", "QUERY_TODAY", None, None, []),
+    ("ta-IN", "இன்னைக்கு மொத்தம்", "command", "QUERY_TODAY", None, None, []),
+    ("ta-IN", "மொத்த பாக்கி", "command", "QUERY_TOTAL_OWED", None, None, []),
+    ("ta-IN", "ஆமாம்", "confirm", "YES", None, None, []),
+    ("ta-IN", "இல்லை 300", "confirm", "CORRECT", None, 300, []),
+    ("en-IN", "Ramesh aarunooru kadan", "command", "ADD_CREDIT", "Ramesh", 600, []),
+    ("en-IN", "Sunita aayiram koduthar", "command", "ADD_PAYMENT", "Sunita", 1000, []),
+    ("en-IN", "Abdul 300 vandhuchu", "command", "ADD_PAYMENT", "Abdul", 300, []),
+    ("en-IN", "Meena 250 kuduthaanga", "command", "ADD_PAYMENT", "Meena", 250, []),
+    ("en-IN", "Ramesh evalo baaki", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "innaikku motham", "command", "QUERY_TODAY", None, None, []),
 ]
 
 
@@ -497,3 +532,57 @@ def test_extra_wake_variants() -> None:
     matched_bahi, rem_bahi = extract_wake_word("बही खाता रमेश 200 उधार")
     assert matched_bahi is True
     assert rem_bahi == "रमेश 200 उधार"
+
+
+def test_phonetic_key_variants_and_name_anchoring() -> None:
+    """Verify STEP 2 phonetic key collapsing and known-customer anchoring."""
+    expected = phonetic_key("Karthik")
+    assert expected == "KRTK"
+    for variant in ("Karrtik", "Kartik", "கார்த்திக்", "கார்த்திகை"):
+        assert phonetic_key(variant) == expected
+
+    # Tamil ழ்/ல்/ள் collapse to L and ந்/ன் collapse to N
+    assert phonetic_key("தமிழ்") == phonetic_key("தமில்") == phonetic_key("தமிள்")
+    assert phonetic_key("நான்") == phonetic_key("னான்")
+
+    candidates = [
+        CustomerCandidate(customer_id=1, display_name="Karthik", phonetic_key="KRTK"),
+        CustomerCandidate(customer_id=2, display_name="Ramesh", phonetic_key="RMS"),
+    ]
+    # Extra unknown filler tokens around a known customer are discarded
+    match, anchored = anchor_known_customer(
+        ["blah", "Karrtik", "xyz"], "blah Karrtik xyz", candidates
+    )
+    assert match.status == "existing"
+    assert match.display_name == "Karthik"
+    assert anchored == "Karrtik"
+
+    # Unknown name falls back to joining leftovers
+    new_match, new_name = anchor_known_customer(
+        ["Suresh", "Babu"], "Suresh Babu", candidates
+    )
+    assert new_match.status == "new"
+    assert new_name == "Suresh Babu"
+
+
+def test_fuzzy_post_amount_currency_safety() -> None:
+    """Verify STEP 3 fuzzy currency drops RP/RB tokens after amount, but protects Rupesh."""
+    # Unlisted RP/RB currency variant directly after amount is dropped
+    res_cur = parse_utterance("Ramesh 200 roobai kadan", language="en-IN")
+    assert res_cur.intent == "ADD_CREDIT"
+    assert res_cur.slots["name"] == "Ramesh"
+    assert res_cur.slots["amount"] == 200
+
+    # Customer named Rupesh BEFORE amount is never treated as currency
+    res_rupesh = parse_utterance("Rupesh 200 credit", language="en-IN")
+    assert res_rupesh.intent == "ADD_CREDIT"
+    assert res_rupesh.slots["name"] == "Rupesh"
+
+    # Known customer named Rupesh AFTER amount is never dropped as currency
+    res_known_after = parse_utterance(
+        "credit 200 Rupesh",
+        language="en-IN",
+        known_customer_keys={phonetic_key("Rupesh")},
+    )
+    assert res_known_after.intent == "ADD_CREDIT"
+    assert res_known_after.slots["name"] == "Rupesh"

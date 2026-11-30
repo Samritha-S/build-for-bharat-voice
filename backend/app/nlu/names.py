@@ -53,6 +53,13 @@ def strip_tamil_case_suffix(token: str) -> str:
         if token.endswith(suffix) and len(token) > len(suffix):
             stem = token.removesuffix(suffix)
             if restore_pulli and stem and stem[-1] in _TAMIL_CONSONANTS:
+                # Collapse geminate consonant stem (e.g. கார்த்திக்குக்கு -> கார்த்திக்க -> கார்த்திக்)
+                if (
+                    len(stem) >= 3
+                    and stem[-2] == _TAMIL_PULLI
+                    and stem[-3] == stem[-1]
+                ):
+                    return stem[:-1]
                 return stem + _TAMIL_PULLI
             return stem
 
@@ -97,14 +104,14 @@ def _format_display_token(token: str) -> str:
     return token
 
 
-def extract_name(
+def extract_leftover_tokens(
     tokens: list[str],
     excluded_indices: set[int],
     known_words: set[str],
     honorifics: set[str],
-) -> str | None:
-    """Extract up to 3 remaining tokens as a customer name."""
-    name_tokens: list[str] = []
+) -> list[str]:
+    """Return all cleaned unknown tokens left after removing known words and honorifics."""
+    leftovers: list[str] = []
     for idx, tok in enumerate(tokens):
         if idx in excluded_indices:
             continue
@@ -113,10 +120,20 @@ def extract_name(
         cleaned = strip_tamil_case_suffix(tok)
         if not cleaned or cleaned in known_words or cleaned in honorifics:
             continue
-        name_tokens.append(_format_display_token(cleaned))
-        if len(name_tokens) == 3:
-            break
+        leftovers.append(_format_display_token(cleaned))
+    return leftovers
 
+
+def extract_name(
+    tokens: list[str],
+    excluded_indices: set[int],
+    known_words: set[str],
+    honorifics: set[str],
+) -> str | None:
+    """Extract up to 3 remaining tokens as a customer name."""
+    name_tokens = extract_leftover_tokens(
+        tokens, excluded_indices, known_words, honorifics
+    )[:3]
     return " ".join(name_tokens) if name_tokens else None
 
 
@@ -194,3 +211,107 @@ def match_customer_name(
             )
 
     return NameMatchResult(status="new")
+
+
+def anchor_known_customer(
+    leftover_tokens: list[str],
+    fallback_name: str | None,
+    candidates: list[CustomerCandidate],
+) -> tuple[NameMatchResult, str | None]:
+    """Anchor on any leftover token or adjacent pair matching a known customer's phonetic key.
+
+    - Checks adjacent pairs first (for 2-word known names), then single tokens.
+    - If a span's phonetic key exactly matches one known customer, uses that span as the
+      name and discards all other leftover unknown tokens.
+    - If multiple known customers match across spans/aliases, returns `status='near'` with
+      all matching candidates.
+    - Only if nothing matches any known customer's phonetic key, falls back to joining
+      up to 3 leftover tokens (`fallback_name`) and running `match_customer_name`.
+    """
+    tokens = list(leftover_tokens) if leftover_tokens else (
+        fallback_name.split() if fallback_name and fallback_name.strip() else []
+    )
+    if not tokens:
+        return NameMatchResult(status="none"), None
+
+    # 1. Check adjacent pairs first so two-word known names ("Ramesh Kumar") win over "Ramesh"
+    if len(tokens) >= 2:
+        pair_spans = [f"{tokens[i]} {tokens[i + 1]}" for i in range(len(tokens) - 1)]
+        pair_matches: list[tuple[str, dict[int, CustomerCandidate]]] = []
+        pair_customers: dict[int, CustomerCandidate] = {}
+        for span in pair_spans:
+            pkey = phonetic_key(span)
+            if not pkey:
+                continue
+            exact: dict[int, CustomerCandidate] = {}
+            for cand in candidates:
+                if cand.phonetic_key == pkey and cand.customer_id not in exact:
+                    exact[cand.customer_id] = cand
+                    pair_customers[cand.customer_id] = cand
+            if exact:
+                pair_matches.append((span, exact))
+
+        if len(pair_customers) == 1:
+            chosen_span = pair_matches[0][0]
+            only = next(iter(pair_customers.values()))
+            return (
+                NameMatchResult(
+                    status="existing",
+                    customer_id=only.customer_id,
+                    display_name=only.display_name,
+                ),
+                chosen_span,
+            )
+        if len(pair_customers) > 1:
+            return (
+                NameMatchResult(
+                    status="near",
+                    candidates=tuple(pair_customers.values()),
+                ),
+                pair_matches[0][0],
+            )
+
+    # 2. Check individual tokens across all leftovers; discard all other unknown tokens on match
+    single_matches: list[tuple[str, dict[int, CustomerCandidate]]] = []
+    single_customers: dict[int, CustomerCandidate] = {}
+    for tok in tokens:
+        pkey = phonetic_key(tok)
+        if not pkey:
+            continue
+        exact_tok: dict[int, CustomerCandidate] = {}
+        for cand in candidates:
+            if cand.phonetic_key == pkey and cand.customer_id not in exact_tok:
+                exact_tok[cand.customer_id] = cand
+                single_customers[cand.customer_id] = cand
+        if exact_tok:
+            single_matches.append((tok, exact_tok))
+
+    if len(single_customers) == 1:
+        chosen_tok = single_matches[0][0]
+        only = next(iter(single_customers.values()))
+        return (
+            NameMatchResult(
+                status="existing",
+                customer_id=only.customer_id,
+                display_name=only.display_name,
+            ),
+            chosen_tok,
+        )
+
+    if len(single_customers) > 1:
+        chosen_tok = (
+            single_matches[0][0]
+            if len(single_matches) == 1
+            else (fallback_name or " ".join(tokens[:3]))
+        )
+        return (
+            NameMatchResult(
+                status="near",
+                candidates=tuple(single_customers.values()),
+            ),
+            chosen_tok,
+        )
+
+    # 3. Nothing matched a known customer's exact phonetic key -> fallback to joined leftovers
+    joined = fallback_name or " ".join(tokens[:3])
+    return match_customer_name(joined, candidates), joined

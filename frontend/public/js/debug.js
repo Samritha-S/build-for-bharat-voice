@@ -9,7 +9,8 @@
  * - Rendered exclusively via document.createElement and textContent (CSP-safe, no innerHTML).
  */
 
-const MAX_LOG_LINES = 15;
+const MAX_VISIBLE_LINES = 15;
+const MAX_COPY_EVENTS = 40;
 const NOISE_RENDER_INTERVAL_MS = 120;
 
 const bootTime = performance.now();
@@ -28,6 +29,9 @@ const logEntries = [];
 let panelRoot = null;
 let noiseLineEl = null;
 let logListEl = null;
+let copyBtnEl = null;
+let fallbackAreaEl = null;
+let copyResetTimerId = null;
 let lastNoiseRenderAt = 0;
 
 const noiseSnapshot = {
@@ -40,6 +44,60 @@ const noiseSnapshot = {
 
 export function isDebugEnabled() {
   return debugActive;
+}
+
+function buildPlainTextLog() {
+  const header = noiseLineEl ? noiseLineEl.textContent : "";
+  const lines = logEntries.slice(-MAX_COPY_EVENTS);
+  return header ? `${header}\n${lines.join("\n")}` : lines.join("\n");
+}
+
+function showCopyFallback(text) {
+  if (!fallbackAreaEl) {
+    return;
+  }
+  fallbackAreaEl.value = text;
+  fallbackAreaEl.classList.remove("is-hidden");
+  fallbackAreaEl.focus();
+  fallbackAreaEl.select();
+  try {
+    fallbackAreaEl.setSelectionRange(0, text.length);
+  } catch {
+    // Ignore selection range errors on unsupported platforms
+  }
+}
+
+async function handleCopyLogClick() {
+  const payload = buildPlainTextLog();
+  if (!payload) {
+    return;
+  }
+
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(payload);
+      if (fallbackAreaEl) {
+        fallbackAreaEl.classList.add("is-hidden");
+      }
+      if (copyBtnEl) {
+        copyBtnEl.textContent = "Copied";
+        if (copyResetTimerId !== null) {
+          window.clearTimeout(copyResetTimerId);
+        }
+        copyResetTimerId = window.setTimeout(() => {
+          copyResetTimerId = null;
+          if (copyBtnEl) {
+            copyBtnEl.textContent = "Copy log";
+          }
+        }, 1800);
+      }
+      return;
+    } catch {
+      // Fall through to read-only textarea selection fallback
+    }
+  }
+
+  showCopyFallback(payload);
 }
 
 function ensureDomMounted() {
@@ -65,7 +123,27 @@ function ensureDomMounted() {
   logListEl = document.createElement("div");
   logListEl.className = "debug-log-list";
 
-  host.append(noiseLineEl, logListEl);
+  const actionsRow = document.createElement("div");
+  actionsRow.className = "debug-actions-row";
+
+  copyBtnEl = document.createElement("button");
+  copyBtnEl.type = "button";
+  copyBtnEl.id = "debug-copy-btn";
+  copyBtnEl.className = "debug-copy-btn";
+  copyBtnEl.textContent = "Copy log";
+  copyBtnEl.addEventListener("click", () => {
+    handleCopyLogClick();
+  });
+  actionsRow.appendChild(copyBtnEl);
+
+  fallbackAreaEl = document.createElement("textarea");
+  fallbackAreaEl.id = "debug-copy-fallback";
+  fallbackAreaEl.className = "debug-copy-fallback is-hidden";
+  fallbackAreaEl.readOnly = true;
+  fallbackAreaEl.rows = 6;
+  fallbackAreaEl.setAttribute("aria-label", "Debug log output");
+
+  host.append(noiseLineEl, logListEl, actionsRow, fallbackAreaEl);
   panelRoot = host;
   return true;
 }
@@ -111,7 +189,7 @@ export function logDebug(message) {
   const elapsedMs = Math.round(performance.now() - bootTime);
   const lineText = `+${elapsedMs}ms  ${String(message)}`;
   logEntries.push(lineText);
-  while (logEntries.length > MAX_LOG_LINES) {
+  while (logEntries.length > MAX_COPY_EVENTS) {
     logEntries.shift();
   }
 
@@ -119,7 +197,7 @@ export function logDebug(message) {
     return;
   }
   logListEl.replaceChildren();
-  for (const item of logEntries) {
+  for (const item of logEntries.slice(-MAX_VISIBLE_LINES)) {
     const p = document.createElement("p");
     p.className = "debug-log-line";
     p.textContent = item;

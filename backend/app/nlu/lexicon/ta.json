@@ -12,37 +12,45 @@
     "கொடுத்தார்", "கொடுத்தான்", "கொடுத்தாங்க",
     "குடுத்தார்", "குடுத்தான்", "குடுத்தாங்க",
     "கட்டினார்", "கட்டிட்டார்", "கட்டினாங்க", "கட்டிட்டாங்க",
+    "kuduthar", "koduthar", "kuduthaanga", "koduthaanga", "kuduthan", "koduthan", "kattinar", "kattittar",
     "தந்தார்"
   ],
   "balance_words": [
     "baaki", "paaki", "pakki", "balance", "बैलेंस", "பேலன்ஸ்", "owe", "owes", "owed",
-    "பாக்கி", "நிலுவை", "எவ்வளவு", "evvalavu"
+    "பாக்கி", "நிலுவை", "எவ்வளவு", "எவ்ளோ", "எத்தனை",
+    "evlo", "evvalavu", "evalo", "ethana"
   ],
-  "today_words": ["aaj", "today", "இன்று", "இன்றைய", "indru", "indraya"],
+  "today_words": [
+    "aaj", "today", "இன்று", "இன்றைய", "இன்னைக்கு", "இன்றைக்கு",
+    "indru", "indraya", "innaikku"
+  ],
   "total_words": ["total", "टोटल", "டோட்டல்", "மொத்தம்", "motham"],
   "undo_words": ["undo", "अनडू", "அன்டூ", "நீக்கு", "நீக்கிவிடு", "ரத்து", "neekku", "nikku"],
   "yes_words": [
-    "yes", "यस", "எஸ்", "yeah", "ஆம்", "ஆமா", "சரி", "சேவ்", "save", "सेव",
-    "aam", "aama", "sari", "seri", "ok"
+    "yes", "यस", "எஸ்", "yeah", "ஆம்", "ஆமா", "ஆமாம்", "சரி", "சேவ்", "save", "सेव",
+    "aam", "aama", "aamaam", "amam", "sari", "seri", "ok"
   ],
   "no_words": [
     "no", "நோ", "இல்லை", "வேண்டாம்", "illai", "cancel", "கேன்சல்",
     "nahi", "nhi", "नहीं", "नही", "नहि", "नो"
   ],
   "currency_words": [
-    "rupees", "rupee", "rupaye", "rupaiye", "rupaya", "rs", "₹",
+    "rupees", "rupee", "rupaye", "rupaiye", "rupaya", "rupai", "rubay", "rubaya", "ruba", "rupa",
+    "ruva", "ruvaa", "rs", "₹",
     "ரூபாய்", "ரூபாய்க்கு", "ரூபாயை", "ரூபாய்கள்",
     "ரூபா", "ரூவா", "ரூ", "ருபாய்", "ரூபாயா"
   ],
   "stop_words": [
     "கடைசி", "பதிவை", "பதிவு", "தர", "தரணும்", "தரனும்", "வேண்டும்", "வேணும்",
-    "அவர்", "எனக்கு", "நான்", "என்ன", "enna", "வந்தது",
+    "அவர்", "எனக்கு", "நான்", "என்ன", "enna", "வந்தது", "வந்துச்சு",
+    "vandhuchu", "vandhadhu", "vanthuchu", "vanthathu",
     "எழுது", "எழுதுங்க", "எழுதிடு", "போடு", "போடுங்க", "சேர்", "சேர்த்து",
     "குறிப்பிடு", "குறி", "கணக்கில்", "கணக்கில", "கணக்குல", "செய்",
     "கணக்கு", "கணக்கை", "khata", "खाता", "खाते", "बही", "ledger", "account",
     "write", "put", "note", "add", "for", "to", "from", "please", "how", "much", "what", "does", "is", "i",
     "ko", "ku", "kku", "ukku", "ne", "s", "க்கு", "ுக்கு",
-    "कितना", "kitna", "kitni", "எவ்வளவு", "evvalavu"
+    "कितना", "kitna", "kitni", "எவ்வளவு", "எவ்ளோ", "எத்தனை",
+    "evlo", "evvalavu", "evalo", "ethana"
   ],
   "honorifics": [
     "bhai", "bhaiya", "ji", "anna", "akka", "sir", "madam", "uncle", "aunty",
@@ -52,6 +60,7 @@
     "கொடுத்தார்", "கொடுத்தான்", "கொடுத்தாங்க",
     "குடுத்தார்", "குடுத்தான்", "குடுத்தாங்க",
     "கட்டினார்", "கட்டிட்டார்", "கட்டினாங்க", "கட்டிட்டாங்க",
+    "kuduthar", "koduthar", "kuduthaanga", "koduthaanga", "kuduthan", "koduthan", "kattinar", "kattittar",
     "தந்தார்", "paid", "पेड", "பெய்ட்", "ne"
   ],
   "particles_giver_is_shop": ["கொடுத்தேன்", "ko"],
@@ -83,7 +92,7 @@
     "most", "highest", "top", "who", "zyada", "jyada", "sabse", "kiska",
     "ज्यादा", "ज़्यादा", "सबसे", "किसका", "அதிக", "அதிகம்", "யார்", "யாருக்கு"
   ],
-  "total_owed_words": ["total", "कुल", "मोटा", "टोटल", "டோட்டல்", "மொத்தம்", "மொத்த"],
+  "total_owed_words": ["total", "कुल", "मोटा", "टोटल", "டோட்டல்", "மொத்தம்", "மொத்த", "motham", "motha"],
   "back_words": ["back", "return", "wapas", "waapas", "वापस", "பின்னால்", "திரும்பு"],
   "correction_words": [
     "change", "correct", "badlo", "badal", "बदलो", "बदल",

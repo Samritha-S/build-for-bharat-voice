@@ -10,6 +10,7 @@ Checks:
 7. GET /api/customers/{id} (verify balance restored)
 """
 
+import argparse
 import json
 import os
 import sys
@@ -42,9 +43,21 @@ def _request(
         raise RuntimeError(f"HTTP {exc.code} for {method} {url}: {raw}") from exc
 
 
+def parse_args() -> argparse.Namespace:
+    default_port = os.getenv("APP_PORT", "3000")
+    default_url = os.getenv("BASE_URL", f"http://localhost:{default_port}")
+    parser = argparse.ArgumentParser(description="Voice Khata end-to-end smoke test")
+    parser.add_argument(
+        "--base-url",
+        default=default_url,
+        help="Base URL of the running Voice Khata frontend/nginx service (default: http://localhost:3000 or APP_PORT)",
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
-    port = os.getenv("APP_PORT", "3000")
-    base_url = os.getenv("BASE_URL", f"http://localhost:{port}")
+    args = parse_args()
+    base_url = args.base_url
     print(f"Running Voice Khata smoke test against {base_url} ...")
 
     # 1. Health

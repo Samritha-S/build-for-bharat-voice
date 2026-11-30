@@ -1572,8 +1572,11 @@ export async function processTranscript(
         : state.recognizerLanguage || state.language;
     const languagesToTry = buildLanguagesToTry(activeParseLang);
 
+    const altsList = Array.isArray(alternatives)
+      ? alternatives.map((a) => `"${a}"`).join(", ")
+      : "";
     logDebug(
-      `interpret req: lang=${activeParseLang} try=[${languagesToTry.join(",")}] gate=${gateParam || "none"} exp=${activeExpecting} text="${trimmed}"`
+      `interpret req: lang=${activeParseLang} try=[${languagesToTry.join(",")}] gate=${gateParam || "none"} exp=${activeExpecting} text="${trimmed}" alts=[${altsList}]`
     );
 
     const res = await interpretVoice({
@@ -1587,7 +1590,7 @@ export async function processTranscript(
     });
 
     logDebug(
-      `interpret res: intent=${res.intent} detLang=${res.detected_language || "-"} wake=${res.wake ?? "-"} conf=${res.confidence} recWord=${Boolean(res.has_recognised_word)}`
+      `interpret res: lang=${res.detected_language || activeParseLang} intent=${res.intent} name=${res.slots?.name ?? "-"} amount=${res.slots?.amount ?? "-"} custStatus=${res.customer?.status || "none"} matched=${res.customer?.display_name ?? "-"} wake=${res.wake ?? "-"} conf=${res.confidence} recWord=${Boolean(res.has_recognised_word)}`
     );
 
     // F1 & H3: Closed attention window wake-word gate + debug wake logging

@@ -410,6 +410,48 @@
   word-break: break-word;
 }
 
+.debug-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: var(--space-1);
+}
+
+.debug-copy-btn {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-none);
+  color: var(--on-cloth-muted);
+  font-size: var(--text-xs);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.debug-copy-btn:hover {
+  color: var(--slip);
+}
+
+.debug-copy-btn:focus-visible {
+  outline: 3px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.debug-copy-fallback {
+  width: 100%;
+  padding: var(--space-2);
+  background-color: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--brass-rim);
+  border-radius: var(--radius-paper);
+  font-size: var(--text-xs);
+  font-family: var(--font-sans);
+  resize: vertical;
+}
+
 /* ---- Notice & error strips ---- */
 .voice-notice,
 .voice-error {
