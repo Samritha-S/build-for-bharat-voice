@@ -38,6 +38,7 @@ html[lang="hi"] {
   /* SVG surface textures (design.md 8.5 — no CSS gradients) */
   --surface-cloth: url("/img/cloth-weave.svg");
   --surface-paper: url("/img/paper-grain.svg");
+  --surface-ledger-ruled: url("/img/ledger-rules.svg"), url("/img/paper-grain.svg");
 
   /* Font families selected by html[lang] (design.md 8.2) */
   --font-serif: "Tiro Devanagari Hindi", "Tiro Tamil", Georgia, serif;
@@ -65,6 +66,7 @@ html[lang="hi"] {
   --space-5: 1.5rem;   /* 24px */
   --space-6: 2rem;     /* 32px */
   --space-7: 2.5rem;   /* 40px */
+  --space-8: 3rem;     /* 48px */
 
   /* Intentional radii (design.md 8.5 — no pills or badges) */
   --radius-none: 0px;
@@ -89,6 +91,14 @@ html[lang="hi"] {
     1px 1px 0 var(--paper-edge-1),
     2px 2px 0 var(--paper-edge-2),
     3px 3px 0 var(--paper-edge-3);
+  --shadow-ledger-seam-stacked:
+    0 -1px 0 var(--paper-edge-1),
+    0 -2px 0 var(--paper-edge-2),
+    0 -3px 0 var(--paper-edge-3);
+  --shadow-ledger-seam-desktop:
+    -1px 1px 0 var(--paper-edge-1),
+    -2px 2px 0 var(--paper-edge-2),
+    -3px 3px 0 var(--paper-edge-3);
   --shadow-stepped-parchi-filter:
     drop-shadow(1px 1px 0 var(--paper-edge-1))
     drop-shadow(1px 1px 0 var(--paper-edge-2))

@@ -5,6 +5,7 @@
  * - Wires language tabs, mobile Bolo/Khata tabs, Space key shortcut, and typed fallback form
  */
 
+import { initDebugPanel } from "./debug.js";
 import { initI18n, t } from "./i18n.js";
 import {
   handleSealTap,
@@ -156,7 +157,7 @@ function wireInteractions() {
       const val = typedInput.value.trim();
       if (val) {
         typedInput.value = "";
-        processTranscript(val, []);
+        processTranscript(val, [], { fromTyped: true });
       }
     });
   }
@@ -176,6 +177,7 @@ function wireInteractions() {
 }
 
 async function bootstrap() {
+  initDebugPanel();
   await initI18n();
   initStore();
   initSeal();

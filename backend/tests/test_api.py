@@ -436,3 +436,58 @@ def test_phase_3c_top_owed_total_owed_and_show_customer(client: TestClient) -> N
     assert b_show["result"]["display_name"] == "Sunita"
     assert b_show["result"]["balance"] == 1200
     assert len(b_show["result"]["last_entries"]) == 3
+
+
+WAKE_WORD_CASES: list[tuple[str, str, bool, str, str]] = [
+    # (language, text, expected_wake, expected_remaining, expected_intent)
+    ("en-IN", "khata", True, "", "UNKNOWN"),
+    ("en-IN", "hey khata", True, "", "UNKNOWN"),
+    ("en-IN", "ok khata ramesh 200 credit", True, "ramesh 200 credit", "ADD_CREDIT"),
+    ("en-IN", "kata ramesh 200 credit", True, "ramesh 200 credit", "ADD_CREDIT"),
+    ("en-IN", "katha sunita paid 150", True, "sunita paid 150", "ADD_PAYMENT"),
+    ("hi-IN", "कथा रमेश 200 उधार", True, "रमेश 200 उधार", "ADD_CREDIT"),
+    ("hi-IN", "खाता रमेश का कितना बाकी है", True, "रमेश का कितना बाकी है", "QUERY_BALANCE"),
+    ("hi-IN", "हे काटा सुनीता 100 जमा", True, "सुनीता 100 जमा", "ADD_PAYMENT"),
+    ("ta-IN", "காதா", True, "", "UNKNOWN"),
+    ("ta-IN", "ஏய் கதா ரமேஷ் 200 கடன்", True, "ரமேஷ் 200 கடன்", "ADD_CREDIT"),
+    ("ta-IN", "காட்டா சுனிதா 100 வரவு", True, "சுனிதா 100 வரவு", "ADD_PAYMENT"),
+    # Without wake word -> wake False
+    ("en-IN", "ramesh 200 credit", False, "", "UNKNOWN"),
+    ("hi-IN", "रमेश को 200 उधार", False, "", "UNKNOWN"),
+    ("ta-IN", "ரமேஷ் 200 கடன்", False, "", "UNKNOWN"),
+    # Wake word in the middle of a sentence -> wake False
+    ("en-IN", "show ramesh khata", False, "", "UNKNOWN"),
+    ("hi-IN", "रमेश का खाता दिखाओ", False, "", "UNKNOWN"),
+]
+
+
+@pytest.mark.parametrize(
+    ("lang", "text", "expected_wake", "expected_remaining", "expected_intent"),
+    WAKE_WORD_CASES,
+)
+def test_shop_mode_wake_word_gate(
+    client: TestClient,
+    lang: str,
+    text: str,
+    expected_wake: bool,
+    expected_remaining: str,
+    expected_intent: str,
+) -> None:
+    """Verify gate='wake_required' wake-word detection across en, hi, and ta (Item F1)."""
+    assert len(WAKE_WORD_CASES) >= 12
+    client.post("/api/demo/seed")
+    resp = client.post(
+        "/api/voice/interpret",
+        json={
+            "text": text,
+            "language": lang,
+            "expecting": "command",
+            "gate": "wake_required",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["wake"] is expected_wake
+    assert body["remaining_text"] == expected_remaining
+    assert body["intent"] == expected_intent
+

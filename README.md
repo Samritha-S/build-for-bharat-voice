@@ -30,7 +30,21 @@ Browsers do not allow web pages to open the microphone or play speech audio unti
    - **Choose between matching customers:** `"One"`, `"Two"`, `"First"`, `"Second"`, or the customer's balance.
    - **Confirm large amounts (> ₹1,00,000):** Say `"Confirm"` / `"पक्का"` / `"உறுதி"`.
    - **Navigate & query:** `"How much does Ramesh owe?"`, `"Who owes the most?"`, `"Total baaki"`, `"Show Sunita's khata"`, `"Back"`.
-   - **End or pause:** Say `"Stop"` / `"Bas"` / `"போதும்"` to end the session. The session also pauses automatically after 20 seconds of silence or 3 empty recognition turns; tap the seal or press `Space` to resume.
+   - **End or pause:** Say `"Stop"` / `"Bas"` / `"போதும்"` to end the session.
+
+## Shop Mode
+
+**Shop mode** is **ON by default** (and remembered in `localStorage`) so Voice Khata stays calm in a noisy kirana store and ignores background chatter, clatter, and customer conversations:
+
+1. **Attention window & wake word (`"Khata"`):**
+   - Tapping the brass seal, pressing `Space`, or saying **`"Khata"`** (`"खाता"`, `"कथा"`, `"காதா"`, `"Hey Khata"`, `"OK Khata"`) opens the attention window.
+   - The window stays open for **12 seconds** after every accepted command, answer, save, or spoken reply ends, and for **30 seconds** while a confirmation or clarifying question is waiting for an answer.
+   - When the window closes, Voice Khata keeps listening quietly (`"Say Khata, or tap"`) and ignores anything that does not begin with `"Khata"`. You can say `"Khata"` alone (to hear `"Listening."`) or speak a full command in one breath (`"Khata, Ramesh 200 credit"`).
+2. **Proximity loudness gate & result filters:**
+   - Calibrates ambient shop noise over the first 1.5 s and continuously tracks a 10 s non-speech noise floor, rejecting distant speech below `+8 dB` (`2.5×` floor), clips shorter than `400 ms`, echoes of the app's own spoken replies, and low-confidence fragments. Automatically steps aside if Web Audio microphone sharing is unavailable on a device.
+3. **Silent on unknown speech:**
+   - Unrecognised background speech never triggers spoken error loops or increments slip failure counters; it appears faintly on the writing strip for 1.5 s and clears.
+   - Append **`?debug=1`** to the URL (`http://localhost:3000/?debug=1`) to view the live noise-floor meter and a 15-line millisecond event log on screen.
 
 ## Project Structure
 

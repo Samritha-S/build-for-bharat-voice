@@ -80,6 +80,7 @@ export async function interpretVoice({
   language = "en-IN",
   expecting = "command",
   pending = null,
+  gate = null,
 }) {
   return requestJson("/api/voice/interpret", {
     method: "POST",
@@ -89,6 +90,7 @@ export async function interpretVoice({
       language,
       expecting,
       pending,
+      ...(gate ? { gate } : {}),
     }),
   });
 }

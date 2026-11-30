@@ -55,6 +55,7 @@ class VoiceInterpretRequest(BaseModel):
     language: LanguageCode = "en-IN"
     expecting: ExpectingMode = "command"
     pending: PendingSlots | None = None
+    gate: Literal["wake_required"] | None = None
 
 
 class CustomerCandidateOut(BaseModel):
@@ -107,6 +108,9 @@ class VoiceInterpretResponse(BaseModel):
     result: dict[str, Any] | None = None
     confidence: float
     normalized_text: str
+    wake: bool | None = None
+    remaining_text: str | None = None
+    has_recognised_word: bool = False
 
 
 class CreateEntryRequest(BaseModel):

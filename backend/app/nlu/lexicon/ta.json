@@ -1,20 +1,29 @@
 {
   "credit_words": [
     "udhaar", "udhar", "udhari", "udhaari", "उधार", "उधारी", "उधर",
-    "credit", "கடன்", "கடனா", "கடன", "kadan", "kadana", "எழுது", "கொடுத்தேன்"
+    "credit", "क्रेडिट", "கிரெடிட்",
+    "கடன்", "கடனா", "கடன", "kadan", "kadana", "எழுது", "கொடுத்தேன்"
   ],
   "payment_words": [
     "jama", "jamaa", "jamai", "jamayi", "जमा", "जमाई",
-    "payment", "पेमेंट", "பணம்", "வந்ததா",
-    "diye", "diya", "paid", "pay", "received", "receive",
+    "payment", "पेमेंट", "பேமெண்ட்", "பணம்", "வந்ததா",
+    "diye", "diya", "paid", "पेड", "பெய்ட்", "pay", "received", "रिसीव्ड", "receive",
     "வரவு", "வரவா", "varavu", "கொடுத்தார்", "கொடுத்தான்", "கொடுத்தாங்க", "தந்தார்"
   ],
-  "balance_words": ["baaki", "balance", "owe", "owes", "owed", "பாக்கி", "நிலுவை", "எவ்வளவு"],
+  "balance_words": [
+    "baaki", "balance", "बैलेंस", "பேலன்ஸ்", "owe", "owes", "owed",
+    "பாக்கி", "நிலுவை", "எவ்வளவு"
+  ],
   "today_words": ["aaj", "today", "இன்று", "இன்றைய"],
-  "total_words": ["total", "மொத்தம்"],
-  "undo_words": ["undo", "நீக்கு", "நீக்கிவிடு", "ரத்து"],
-  "yes_words": ["yes", "yeah", "ஆம்", "ஆமா", "சரி", "aam", "seri", "ok"],
-  "no_words": ["no", "நோ", "இல்லை", "வேண்டாம்", "illai", "nahi", "नहीं"],
+  "total_words": ["total", "टोटल", "டோட்டல்", "மொத்தம்"],
+  "undo_words": ["undo", "अनडू", "அன்டூ", "நீக்கு", "நீக்கிவிடு", "ரத்து"],
+  "yes_words": [
+    "yes", "यस", "எஸ்", "yeah", "ஆம்", "ஆமா", "சரி", "aam", "seri", "ok"
+  ],
+  "no_words": [
+    "no", "நோ", "இல்லை", "வேண்டாம்", "illai",
+    "nahi", "nhi", "नहीं", "नही", "नहि", "नो"
+  ],
   "currency_words": ["rupees", "rupee", "rupaye", "rupaiye", "rupaya", "ரூபாய்", "ரூபா", "rs", "₹"],
   "stop_words": [
     "கடைசி", "பதிவை", "பதிவு", "தர", "வேண்டும்", "அவர்", "எனக்கு", "நான்",
@@ -25,10 +34,13 @@
     "bhai", "bhaiya", "ji", "anna", "akka", "sir", "madam", "uncle", "aunty",
     "mama", "chacha", "அண்ணா", "அக்கா", "ஐயா", "மாமா"
   ],
-  "particles_giver_is_customer": ["கொடுத்தார்", "கொடுத்தான்", "கொடுத்தாங்க", "தந்தார்", "paid", "ne"],
+  "particles_giver_is_customer": [
+    "கொடுத்தார்", "கொடுத்தான்", "கொடுத்தாங்க", "தந்தார்", "paid", "पेड", "பெய்ட்", "ne"
+  ],
   "particles_giver_is_shop": ["கொடுத்தேன்", "ko"],
   "stop_words_session": [
-    "stop", "bas", "band", "done", "finish", "quit", "बस", "बंद", "போதும்", "நிறுத்து"
+    "stop", "स्टॉप", "ஸ்டாப்", "bas", "band", "done", "finish", "quit",
+    "बस", "बंद", "போதும்", "நிறுத்து"
   ],
   "choose_words": ["choose", "option", "number", "नंबर", "எண்"],
   "ordinal_words": [
@@ -37,20 +49,24 @@
     "पहला", "पहली", "दूसरा", "दूसरी", "तीसरा", "एक", "दो", "तीन",
     "முதல்", "முதலாவது", "இரண்டாவது", "மூன்றாவது", "ஒன்று", "இரண்டு", "மூன்று"
   ],
-  "large_confirm_words": ["confirm", "confirmed", "pakka", "पक्का", "உறுதி", "urudhi"],
+  "large_confirm_words": [
+    "confirm", "confirmed", "कन्फर्म", "कन्फ़र्म", "கன்ஃபர்ம்",
+    "pakka", "पक्का", "உறுதி", "urudhi"
+  ],
   "language_names": [
-    "english", "अंग्रेजी", "अंग्रेज़ी", "ஆங்கிலம்",
+    "english", "इंग्लिश", "अंग्रेजी", "अंग्रेज़ी", "ஆங்கிலம்",
     "hindi", "हिन्दी", "हिंदी", "ஹிந்தி", "இந்தி",
     "tamil", "தமிழ்", "तमिल"
   ],
   "show_words": [
-    "show", "open", "dikhao", "dikha", "kholo", "दिखाओ", "दिखा", "खोलो", "காட்டு", "திற"
+    "show", "शो", "ஷோ", "open", "dikhao", "dikha", "kholo",
+    "दिखाओ", "दिखा", "खोलो", "காட்டு", "திற"
   ],
   "top_owed_words": [
     "most", "highest", "top", "who", "zyada", "jyada", "sabse", "kiska",
     "ज्यादा", "ज़्यादा", "सबसे", "किसका", "அதிக", "அதிகம்", "யார்", "யாருக்கு"
   ],
-  "total_owed_words": ["total", "कुल", "मोटा", "टोटल", "மொத்தம்", "மொத்த"],
+  "total_owed_words": ["total", "कुल", "मोटा", "टोटल", "டோட்டல்", "மொத்தம்", "மொத்த"],
   "back_words": ["back", "return", "wapas", "waapas", "वापस", "பின்னால்", "திரும்பு"],
   "correction_words": [
     "change", "correct", "badlo", "badal", "बदलो", "बदल",

@@ -290,13 +290,7 @@ function renderCustomerList(root, st, writeAnim, animateTurn) {
   totalEl.dataset.sign = totalMeta.sign;
   totalEl.textContent = totalMeta.amountText;
 
-  const totalWord = document.createElement("span");
-  totalWord.className = hasActiveWrite
-    ? "ledger-balance-word is-writing-balance"
-    : "ledger-balance-word";
-  totalWord.textContent = totalMeta.wordText;
-
-  totalRight.append(totalEl, totalWord);
+  totalRight.appendChild(totalEl);
   topBar.append(labelEl, totalRight);
 
   const doubleRule = document.createElement("span");

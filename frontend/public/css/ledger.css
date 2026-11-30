@@ -1,44 +1,67 @@
 /**
  * Right-hand yellowed khata paper ledger page styling (css/ledger.css).
- * Follows design.md 8.3, 8.4, 8.5, 8.6, 8.7:
- * - Red ruled lines, double red vertical margins between columns
- * - Tabular numerals, 56px tall customer rows, balance colour + words ("Clear", "Jama", "Baaki")
- * - Accountant's closing total double underline (two 1px rules, 2px apart)
- * - Scrollable table container so 360px viewports never scroll horizontally
+ *
+ * Implements design.md 8.3–8.7 and Part 2 visual fixes:
+ * - Full paper width, left-aligned to the full-height double red vertical margin with 48px padding
+ * - Stepped hard paper-edge shadow (1px, 2px, 3px, no blur) where the paper meets the cloth
+ * - Red horizontal ruled lines continuing to the bottom of the page at 56px pitch via SVG pattern
+ * - 56px <button> customer rows with 4% ink darken on hover, cursor: pointer, standard focus ring
+ * - Balance colour + words ("Baaki", "Jama", "Clear") on customer rows; closing double underline
  */
 
 .ledger-page {
   position: relative;
+  z-index: 2;
+  width: 100%;
   min-width: 0;
   background-color: var(--paper);
-  background-image: var(--surface-paper);
+  background-image: var(--surface-ledger-ruled);
+  background-repeat: repeat;
+  background-position: 0 var(--space-5), 0 0;
   color: var(--ink);
-  padding: var(--space-5);
-  box-shadow: var(--shadow-stepped-paper);
+  padding: var(--space-5) var(--space-5) var(--space-6) var(--space-8);
+  box-shadow: var(--shadow-ledger-seam-stacked);
+}
+
+/* Full-height double red bahi-khata vertical margin */
+.ledger-page::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--space-6);
+  width: 4px;
+  border-left: 1px solid var(--rule);
+  border-right: 1px solid var(--rule);
+  pointer-events: none;
+}
+
+@media (min-width: 900px) {
+  .ledger-page {
+    box-shadow: var(--shadow-ledger-seam-desktop);
+    padding: var(--space-5) var(--space-6) var(--space-6) var(--space-8);
+  }
 }
 
 @media (max-width: 599px) {
   .ledger-page {
-    padding: var(--space-4);
+    padding: var(--space-4) var(--space-4) var(--space-5) calc(var(--space-6) + var(--space-1));
+  }
+
+  .ledger-page::before {
+    left: var(--space-4);
   }
 }
 
 .ledger-root {
+  position: relative;
+  z-index: 1;
   width: 100%;
-  max-width: 760px;
   min-width: 0;
-  margin: 0 auto;
-  padding-left: var(--space-4);
-  border-left: 4px double var(--rule);
+  margin: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-
-@media (max-width: 599px) {
-  .ledger-root {
-    padding-left: var(--space-3);
-  }
 }
 
 /* Accountant's double underline: two 1px rules, 2px apart (1px + 2px + 1px = 4px) */
@@ -55,6 +78,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  background-color: var(--paper);
+  background-image: var(--surface-paper);
 }
 
 .ledger-top-bar {
@@ -118,12 +143,14 @@
   color: var(--ink-muted);
 }
 
-/* ---- Customer list rows (56px tall, red horizontal rules, 4% darken hover) ---- */
+/* ---- Customer list rows (56px <button>, red rules, 4% hover darken, standard focus ring) ---- */
 .customer-list {
   list-style: none;
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--rule);
+  background-color: var(--paper);
+  background-image: var(--surface-paper);
 }
 
 .customer-row-item {
@@ -135,7 +162,7 @@
   min-height: var(--btn-parchi-height);
   min-width: var(--touch-min);
   padding: var(--space-2) var(--space-3);
-  background: transparent;
+  background-color: transparent;
   color: var(--ink);
   border: none;
   border-bottom: 1px solid var(--rule);
@@ -151,6 +178,11 @@
 
 .customer-row-btn:hover {
   background-color: var(--paper-hover);
+}
+
+.customer-row-btn:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .customer-row-item.is-written-customer .customer-row-btn {
@@ -222,7 +254,6 @@
   color: var(--ink-muted);
 }
 
-/* Single thin horizontal strike line across the old balance */
 .write-old-balance::after {
   content: "";
   position: absolute;
@@ -235,7 +266,7 @@
 
 /* ---- Empty ledger & secondary navigation buttons ---- */
 .ledger-empty-box {
-  padding: var(--space-4) 0;
+  padding: var(--space-3) 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -273,6 +304,8 @@
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   border-top: 1px solid var(--rule);
+  background-color: var(--paper);
+  background-image: var(--surface-paper);
 }
 
 .ledger-table {
@@ -285,7 +318,6 @@
 .ledger-table td {
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--rule);
-  /* Double red vertical margins between columns (1px + 2px + 1px = 4px double) */
   border-right: 4px double var(--rule);
   text-align: left;
   vertical-align: baseline;
@@ -334,7 +366,6 @@
   color: var(--jama);
 }
 
-/* Clearly highlight the newest entry row in the customer ledger */
 .ledger-table tbody tr.is-latest-row {
   background-color: var(--slip);
 }
@@ -343,7 +374,6 @@
   border-left: 3px solid var(--rule);
 }
 
-/* Closing total footer with accountant's double underline (two 1px rules, 2px apart) */
 .ledger-table tfoot td {
   position: relative;
   padding-bottom: calc(var(--space-2) + var(--space-1));

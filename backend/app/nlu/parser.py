@@ -7,15 +7,24 @@ from app.nlu.lexicon import load_lexicon, load_numbers_data
 from app.nlu.names import _levenshtein, extract_name, strip_tamil_case_suffix
 from app.nlu.normalize import normalize_text, tokenize
 from app.nlu.numbers import select_amount
+from app.nlu.translit import phonetic_key
 
 _SELF_PRONOUNS = {"i", "me", "my", "main", "मैं", "நான்"}
 _AMBIGUOUS_UDHAR_TOKEN = "उधर"
+_WAKE_PHONETIC_KEY = "KT"
+_WAKE_GREETING_PREFIXES = {
+    "hey", "hi", "ok", "okay",
+    "ஏய்", "ஹே",
+    "हे", "हाय", "ओके",
+}
 
 _LANG_TOKEN_MAP: dict[str, str] = {
     "english": "en-IN",
+    "इंग्लिश": "en-IN",
     "अंग्रेजी": "en-IN",
     "अंग्रेज़ी": "en-IN",
     "ஆங்கிலம்": "en-IN",
+    "இங்கிலீஷ்": "en-IN",
     "hindi": "hi-IN",
     "हिन्दी": "hi-IN",
     "हिंदी": "hi-IN",
@@ -714,6 +723,58 @@ def _parse_single(
             else None
         ),
     )
+
+
+def extract_wake_word(text: str) -> tuple[bool, str]:
+    """Detect the 'khata' wake word (phonetic key 'KT') in the first 2 tokens.
+
+    Matches:
+    - Token 0 has phonetic_key == 'KT' (khata, kata, katha, कथा, खाता, काटा, கதா, காதா, காட்டா).
+    - Token 0 is an optional wake greeting (hey, hi, ok, ஏய், हे) AND token 1 has
+      phonetic_key == 'KT'.
+    Returns `(wake_matched, remaining_normalized_text)`.
+    """
+    raw_tokens = tokenize(text)
+    if not raw_tokens:
+        return False, ""
+
+    if phonetic_key(raw_tokens[0]) == _WAKE_PHONETIC_KEY:
+        return True, " ".join(raw_tokens[1:])
+
+    if (
+        len(raw_tokens) >= 2
+        and raw_tokens[0] in _WAKE_GREETING_PREFIXES
+        and phonetic_key(raw_tokens[1]) == _WAKE_PHONETIC_KEY
+    ):
+        return True, " ".join(raw_tokens[2:])
+
+    return False, ""
+
+
+def has_recognised_vocabulary(text: str, language: str = "en-IN") -> bool:
+    """Return True if `text` contains at least one recognised type, number, yes/no, or ordinal word."""
+    raw_tokens = tokenize(text)
+    if not raw_tokens:
+        return False
+    tokens = split_glued_tokens(raw_tokens, language)
+    token_set = set(tokens)
+    kw = _build_keyword_sets(language)
+
+    strict_credit = kw["credit_words"] - {_AMBIGUOUS_UDHAR_TOKEN}
+    vocab = (
+        strict_credit
+        | kw["payment_words"]
+        | kw["yes_words"]
+        | kw["no_words"]
+        | kw.get("ordinal_words", set())
+        | kw.get("large_confirm_words", set())
+        | kw.get("correction_words", set())
+    )
+    if token_set & vocab:
+        return True
+
+    amount_match, _ = select_amount(tokens, kw["currency_words"] | strict_credit | kw["payment_words"])
+    return amount_match is not None
 
 
 def parse_utterance(

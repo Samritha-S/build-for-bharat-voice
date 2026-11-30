@@ -306,12 +306,6 @@ input {
   }
 }
 
-@media (max-width: 899px) {
-  .ledger-page {
-    border-top: 2px solid var(--brass-rim);
-  }
-}
-
 @media (min-width: 900px) {
   .book-spread {
     grid-template-columns: minmax(360px, 440px) minmax(0, 1fr);

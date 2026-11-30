@@ -152,6 +152,11 @@
   opacity: 0.9;
 }
 
+.seal-well[data-state="waiting"] .seal-state-ring {
+  border: 1px solid var(--brass);
+  opacity: 0.62;
+}
+
 .seal-well[data-state="paused"] .seal-state-ring {
   border: 2px dotted var(--brass);
   opacity: 0.78;
@@ -225,7 +230,8 @@
 }
 
 .brass-seal[data-state="idle"] .seal-glyph--mic,
-.brass-seal[data-state="listening"] .seal-glyph--mic {
+.brass-seal[data-state="listening"] .seal-glyph--mic,
+.brass-seal[data-state="waiting"] .seal-glyph--mic {
   display: block;
 }
 
@@ -269,7 +275,26 @@
   max-width: var(--measure-max);
 }
 
-/* ---- Ruled paper writing strip under the seal (design.md 8.4) ---- */
+.shop-mode-toggle {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: var(--space-1) var(--space-2);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-none);
+  color: var(--on-cloth-muted);
+  font-size: var(--text-xs);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.shop-mode-toggle:hover {
+  color: var(--slip);
+}
+
+/* ---- Paper writing strip under the seal (Part 2.3: no red left rule or red bottom border) ---- */
 .writing-strip {
   position: relative;
   width: 100%;
@@ -279,8 +304,6 @@
   background-image: var(--surface-paper);
   color: var(--ink);
   border-radius: var(--radius-paper);
-  border-left: 4px double var(--rule);
-  border-bottom: 2px solid var(--rule);
   box-shadow: var(--shadow-stepped-paper);
   padding: var(--space-2) var(--space-3);
   display: flex;
@@ -330,11 +353,34 @@
 
 .debug-transcripts {
   width: 100%;
+  padding: var(--space-2) var(--space-3);
+  background-color: var(--cloth-dark);
+  border: 1px solid var(--brass-rim);
+  border-radius: var(--radius-paper);
   font-size: var(--text-xs);
-  color: var(--on-cloth-muted);
+  color: var(--paper);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+.debug-noise-line {
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--brass-rim);
+  font-weight: 700;
+  color: var(--slip);
+  font-variant-numeric: tabular-nums;
+}
+
+.debug-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.debug-log-line {
+  word-break: break-word;
 }
 
 /* ---- Notice & error strips ---- */

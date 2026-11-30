@@ -6,7 +6,12 @@ from typing import Any
 
 from app.db import get_db
 from app.nlu.names import CustomerCandidate, NameMatchResult, match_customer_name
-from app.nlu.parser import parse_utterance
+from app.nlu.normalize import normalize_text
+from app.nlu.parser import (
+    extract_wake_word,
+    has_recognised_vocabulary,
+    parse_utterance,
+)
 from app.nlu.translit import phonetic_key
 from app.schemas import (
     CustomerCandidateOut,
@@ -112,11 +117,60 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
     pending_dict = payload.pending.model_dump() if payload.pending else None
     valid_alts = [a[:300] for a in payload.alternatives if a and a.strip()]
 
+    effective_text = payload.text
+    effective_alts = valid_alts
+    wake_flag: bool | None = None
+    remaining_out: str | None = None
+
+    if payload.gate == "wake_required":
+        all_inputs = [payload.text, *valid_alts]
+        stripped_matches: list[str] = []
+        any_wake = False
+        for candidate_str in all_inputs:
+            matched, rem = extract_wake_word(candidate_str)
+            if matched:
+                any_wake = True
+                stripped_matches.append(rem)
+
+        if not any_wake:
+            return VoiceInterpretResponse(
+                intent="UNKNOWN",
+                slots=SlotsOut(),
+                missing=[],
+                customer=CustomerMatchOut(status="none"),
+                result=None,
+                confidence=0.0,
+                normalized_text=normalize_text(payload.text),
+                wake=False,
+                remaining_text="",
+                has_recognised_word=False,
+            )
+
+        wake_flag = True
+        non_empty_rem = [r for r in stripped_matches if r]
+        if not non_empty_rem:
+            return VoiceInterpretResponse(
+                intent="UNKNOWN",
+                slots=SlotsOut(),
+                missing=[],
+                customer=CustomerMatchOut(status="none"),
+                result=None,
+                confidence=1.0,
+                normalized_text=normalize_text(payload.text),
+                wake=True,
+                remaining_text="",
+                has_recognised_word=False,
+            )
+
+        effective_text = non_empty_rem[0]
+        effective_alts = non_empty_rem[1:]
+        remaining_out = effective_text
+
     parsed = parse_utterance(
-        text=payload.text,
+        text=effective_text,
         language=payload.language,
         expecting=payload.expecting,
-        alternatives=valid_alts,
+        alternatives=effective_alts,
         pending=pending_dict,
     )
 
@@ -234,6 +288,13 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
         elif intent == "UNDO":
             result = {"entry": get_latest_active_entry(conn)}
 
+        recognised_vocab = (
+            intent != "UNKNOWN"
+            or match.status in ("existing", "near")
+            or has_recognised_vocabulary(effective_text, payload.language)
+            or any(has_recognised_vocabulary(a, payload.language) for a in effective_alts)
+        )
+
     return VoiceInterpretResponse(
         intent=intent,  # type: ignore[arg-type]
         slots=SlotsOut(
@@ -248,4 +309,7 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
         result=result,
         confidence=confidence,
         normalized_text=parsed.normalized_text,
+        wake=wake_flag,
+        remaining_text=remaining_out,
+        has_recognised_word=recognised_vocab,
     )

@@ -1,15 +1,19 @@
 /**
- * Conversation state machine and hands-free session layer (state.js).
+ * Conversation state machine, hands-free session layer, and Shop mode attention window (js/state.js).
  *
- * Implements specs/voice-first-addendum.md sections 2 and 3.1:
- * - Session object: { active, paused, failures, lastHeardAt }
- * - One tap on the seal starts the session: speaks greeting, then listens.
- * - After SAVED, ANSWERING, cancel, or language switch -> waits until speech ends + 400 ms -> LISTENING.
- * - Pauses after 3 consecutive empty/no-speech results (speaks "Tap the seal to continue")
- *   or after 20 s of silence (pauses silently).
- * - Every flow works by voice alone: clarify (with 1/2 shortcuts), correct ("no, 300"),
- *   choose customer ("one"/"two"/balance/yes/no), large-amount confirm ("confirm"/"pakka"/"உறுதி"),
- *   show customer ledger, top owed, total baaki, back, language switch, and stop.
+ * Implements:
+ * - Hands-free session loop with 600 ms post-speech delay before opening the mic (Items B, F4).
+ * - Shop mode (default ON, persisted in localStorage):
+ *     - Attention window opens on seal tap, Space, or "Khata" wake word.
+ *     - Stays open 12 s after accepted command / answer / save / spoken reply ends,
+ *       or 30 s while a question (confirm, clarify, choose, large_confirm) is pending.
+ *     - When closed, keeps listening in "waiting" state ("Say Khata, or tap") and sends
+ *       gate: "wake_required" to /api/voice/interpret, ignoring non-wake chatter silently.
+ * - Noise-immune UNKNOWN handling in Shop mode (F4):
+ *     - Faintly shows heard text on writing line for 1.5 s then clears; no speech, no state change.
+ *     - Spoken help plays only once if the very first utterance after an explicit seal tap is unknown.
+ *     - Pending slip failures increment only when at least one recognised word was heard.
+ * - speechSynthesis.cancel() called strictly for barge-in and language switch (Item A).
  */
 
 import {
@@ -22,13 +26,17 @@ import {
   seedDemoKhata,
   voidEntry,
 } from "./api.js";
+import { logDebug, setDebugNoiseState } from "./debug.js";
 import { getLanguage, onLanguageChange, setLanguage, t } from "./i18n.js";
 import {
+  SPEECH_CONFIG,
   cancelSpeech,
   isSpeaking,
   isSpeechRecognitionSupported,
   speakText,
+  startAudioMonitor,
   startListening,
+  stopAudioMonitor,
   stopListening,
 } from "./speech.js";
 
@@ -44,10 +52,14 @@ export const STATES = {
   SAVED: "SAVED",
 };
 
-const POST_SPEECH_LISTEN_DELAY_MS = 400;
+const POST_SPEECH_LISTEN_DELAY_MS = SPEECH_CONFIG.POST_SPEECH_LISTEN_DELAY_MS; // 600 ms
 const SESSION_SILENCE_PAUSE_MS = 20_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const LARGE_AMOUNT_THRESHOLD = 100_000;
+const ATTENTION_COMMAND_MS = 12_000;
+const ATTENTION_QUESTION_MS = 30_000;
+const FAINT_UNKNOWN_CLEAR_MS = 1_500;
+const SHOP_MODE_STORAGE_KEY = "voice_khata_shop_mode";
 
 function generateClientRequestId() {
   if (window.crypto && typeof window.crypto.randomUUID === "function") {
@@ -56,9 +68,32 @@ function generateClientRequestId() {
   return `req-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+function readSavedShopMode() {
+  try {
+    const saved = window.localStorage.getItem(SHOP_MODE_STORAGE_KEY);
+    if (saved === "off") {
+      return false;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function writeSavedShopMode(enabled) {
+  try {
+    window.localStorage.setItem(SHOP_MODE_STORAGE_KEY, enabled ? "on" : "off");
+  } catch {
+    // Ignore storage failures
+  }
+}
+
 const state = {
   phase: STATES.IDLE,
-  sealState: "idle", // "idle" | "listening" | "speaking" | "thinking" | "paused"
+  sealState: "idle", // "idle" | "listening" | "waiting" | "speaking" | "thinking" | "paused" | "disabled"
+  shopMode: true,
+  attentionOpen: false,
+  manualTapHelpEligible: false,
   session: {
     active: false,
     paused: false,
@@ -73,6 +108,7 @@ const state = {
   errorMessage: "",
   interimText: "",
   finalText: "",
+  faintText: "",
   lastRawTranscript: "",
   lastAlternatives: [],
   expecting: "command", // "command"|"confirm"|"slot_type"|"slot_amount"|"slot_name"|"choose"|"large_confirm"
@@ -93,6 +129,9 @@ const state = {
 const subscribers = new Set();
 let postSpeechTimerId = null;
 let sessionIdleTimerId = null;
+let attentionTimerId = null;
+let faintClearTimerId = null;
+let lastLoggedStateKey = "";
 
 function clearPostSpeechTimer() {
   if (postSpeechTimerId !== null) {
@@ -108,6 +147,38 @@ function clearSessionIdleTimer() {
   }
 }
 
+function clearAttentionTimer() {
+  if (attentionTimerId !== null) {
+    window.clearTimeout(attentionTimerId);
+    attentionTimerId = null;
+  }
+}
+
+function clearFaintTimer() {
+  if (faintClearTimerId !== null) {
+    window.clearTimeout(faintClearTimerId);
+    faintClearTimerId = null;
+  }
+}
+
+function hasPendingQuestion() {
+  return Boolean(
+    state.parchi ||
+      state.pending ||
+      (state.chooseContext && state.chooseContext.candidates?.length > 0)
+  );
+}
+
+function isEffectiveWindowOpen() {
+  if (!state.session.active || state.session.paused) {
+    return false;
+  }
+  if (!state.shopMode) {
+    return true;
+  }
+  return state.attentionOpen;
+}
+
 function syncSealState() {
   if (!state.speechSupported || state.micBlocked) {
     state.sealState = "disabled";
@@ -121,12 +192,16 @@ function syncSealState() {
     state.sealState = "speaking";
     return;
   }
-  if (state.phase === STATES.LISTENING) {
-    state.sealState = "listening";
-    return;
-  }
   if (state.session.active && state.session.paused) {
     state.sealState = "paused";
+    return;
+  }
+  if (state.session.active && state.shopMode && !state.attentionOpen) {
+    state.sealState = "waiting";
+    return;
+  }
+  if (state.phase === STATES.LISTENING) {
+    state.sealState = "listening";
     return;
   }
   state.sealState = "idle";
@@ -134,6 +209,17 @@ function syncSealState() {
 
 function notify() {
   syncSealState();
+  const winOpen = isEffectiveWindowOpen();
+  setDebugNoiseState({ windowOpen: winOpen });
+
+  const stateKey = `${state.phase}|${state.sealState}|${winOpen ? "open" : "closed"}`;
+  if (stateKey !== lastLoggedStateKey) {
+    lastLoggedStateKey = stateKey;
+    logDebug(
+      `state: ${state.phase} (seal=${state.sealState}, win=${winOpen ? "open" : "closed"})`
+    );
+  }
+
   subscribers.forEach((fn) => fn(state));
 }
 
@@ -148,9 +234,59 @@ export function subscribe(fn) {
 }
 
 /**
- * Spoken word for entry type ("credit" / "payment" in en, "उधार" / "पेमेंट" in hi, "கடன்" / "வரவு" in ta).
- * Never uses "jama" in spoken prompts (Addendum rule).
+ * Open (or refresh) the Shop mode attention window:
+ * - 30 s when a question is pending (confirm, clarify, choose, large_confirm)
+ * - 12 s otherwise (command mode)
  */
+function openAttentionWindow({ startCountdown = true } = {}) {
+  clearAttentionTimer();
+  state.attentionOpen = true;
+  setDebugNoiseState({ windowOpen: true }, { force: true });
+
+  if (!startCountdown || !state.shopMode) {
+    return;
+  }
+
+  const budgetMs = hasPendingQuestion()
+    ? ATTENTION_QUESTION_MS
+    : ATTENTION_COMMAND_MS;
+
+  attentionTimerId = window.setTimeout(() => {
+    attentionTimerId = null;
+    if (!state.session.active || state.session.paused || !state.shopMode) {
+      return;
+    }
+    if (
+      isSpeaking() ||
+      state.phase === STATES.INTERPRETING ||
+      state.phase === STATES.SAVING
+    ) {
+      openAttentionWindow({ startCountdown: true });
+      return;
+    }
+    state.attentionOpen = false;
+    state.manualTapHelpEligible = false;
+    state.interimText = "";
+    state.statusMessage = t("seal_waiting");
+    logDebug(`attention window closed (${budgetMs / 1000}s elapsed)`);
+    notify();
+  }, budgetMs);
+}
+
+function showFaintUnknownOnWritingLine(heardText) {
+  clearFaintTimer();
+  state.finalText = "";
+  state.interimText = "";
+  state.faintText = String(heardText || "").trim();
+  notify();
+
+  faintClearTimerId = window.setTimeout(() => {
+    faintClearTimerId = null;
+    state.faintText = "";
+    notify();
+  }, FAINT_UNKNOWN_CLEAR_MS);
+}
+
 export function spokenTypeLabel(type) {
   return t(type === "payment" ? "spoken_payment" : "spoken_credit");
 }
@@ -169,6 +305,9 @@ function restingPhaseForActiveSlip() {
 }
 
 function resolveCurrentExpectingMode() {
+  if (state.shopMode && !state.attentionOpen) {
+    return "command";
+  }
   if (state.chooseContext && state.chooseContext.candidates?.length > 0) {
     return "choose";
   }
@@ -192,7 +331,8 @@ function resolveCurrentExpectingMode() {
 
 function armSessionSilenceTimer() {
   clearSessionIdleTimer();
-  if (!state.session.active || state.session.paused) {
+  // In Shop mode, the app stays listening in background waiting for "Khata" instead of pausing
+  if (state.shopMode || !state.session.active || state.session.paused) {
     return;
   }
   const elapsed = Date.now() - state.session.lastHeardAt;
@@ -200,6 +340,7 @@ function armSessionSilenceTimer() {
   sessionIdleTimerId = window.setTimeout(() => {
     sessionIdleTimerId = null;
     if (
+      !state.shopMode &&
       state.session.active &&
       !state.session.paused &&
       Date.now() - state.session.lastHeardAt >= SESSION_SILENCE_PAUSE_MS
@@ -212,10 +353,13 @@ function armSessionSilenceTimer() {
 export function pauseSession({ speak = false } = {}) {
   clearPostSpeechTimer();
   clearSessionIdleTimer();
-  stopListening();
-  cancelSpeech();
+  clearAttentionTimer();
+  stopListening("pause");
+  stopAudioMonitor();
 
   state.session.paused = true;
+  state.attentionOpen = false;
+  state.manualTapHelpEligible = false;
   state.phase = restingPhaseForActiveSlip();
   const msg = t("paused_spoken");
   state.statusMessage = t("seal_paused");
@@ -242,12 +386,15 @@ export function pauseSession({ speak = false } = {}) {
 export function stopSessionByVoice() {
   clearPostSpeechTimer();
   clearSessionIdleTimer();
-  stopListening();
-  cancelSpeech();
+  clearAttentionTimer();
+  stopListening("stop-command");
+  stopAudioMonitor();
 
   state.session.active = false;
   state.session.paused = false;
   state.session.failures = 0;
+  state.attentionOpen = false;
+  state.manualTapHelpEligible = false;
   state.phase = STATES.IDLE;
   state.parchi = null;
   state.pending = null;
@@ -270,13 +417,37 @@ export function stopSessionByVoice() {
   });
 }
 
+function scheduleAutoListen(delayMs, nextExpecting) {
+  clearPostSpeechTimer();
+  if (
+    !state.session.active ||
+    state.session.paused ||
+    !state.speechSupported ||
+    state.micBlocked
+  ) {
+    return;
+  }
+  postSpeechTimerId = window.setTimeout(() => {
+    postSpeechTimerId = null;
+    if (state.session.active && !state.session.paused && !isSpeaking()) {
+      state.session.lastHeardAt = Date.now();
+      beginListening(nextExpecting || resolveCurrentExpectingMode());
+    }
+  }, delayMs);
+}
+
 /**
- * Speak a message and, if the session is active and not paused, automatically
- * open the microphone 400 ms after speech ends.
+ * Speak a message (via sentence queue) and, when the entire queue ends,
+ * start the 12 s / 30 s attention window countdown and open the microphone after 600 ms.
  */
-function speakAndContinueSession(spokenPrompt, nextExpecting, { onAfterSpeech } = {}) {
+function speakAndContinueSession(
+  spokenPrompt,
+  nextExpecting,
+  { onAfterSpeech } = {}
+) {
   clearPostSpeechTimer();
   clearSessionIdleTimer();
+  openAttentionWindow({ startCountdown: false });
 
   speakText(spokenPrompt, state.language, {
     onStart: () => {
@@ -288,23 +459,11 @@ function speakAndContinueSession(spokenPrompt, nextExpecting, { onAfterSpeech } 
     },
     onEnd: () => {
       onAfterSpeech?.();
-      notify();
-
-      if (
-        state.session.active &&
-        !state.session.paused &&
-        state.speechSupported &&
-        !state.micBlocked
-      ) {
-        postSpeechTimerId = window.setTimeout(() => {
-          postSpeechTimerId = null;
-          if (state.session.active && !state.session.paused) {
-            // Reset 20s silence window from the moment the app finishes speaking
-            state.session.lastHeardAt = Date.now();
-            beginListening(nextExpecting || resolveCurrentExpectingMode());
-          }
-        }, POST_SPEECH_LISTEN_DELAY_MS);
+      if (state.session.active && !state.session.paused) {
+        openAttentionWindow({ startCountdown: true });
       }
+      notify();
+      scheduleAutoListen(POST_SPEECH_LISTEN_DELAY_MS, nextExpecting);
     },
   });
 }
@@ -317,10 +476,16 @@ export async function refreshLedgerData() {
     ]);
     state.customers = custData.customers || [];
     state.totalBaaki = custData.total_baaki || 0;
-    state.todaySummary = todayData || { credit_total: 0, payment_total: 0, entries: 0 };
+    state.todaySummary = todayData || {
+      credit_total: 0,
+      payment_total: 0,
+      entries: 0,
+    };
 
     if (state.activeCustomerId !== null) {
-      state.activeCustomerLedger = await fetchCustomerDetail(state.activeCustomerId);
+      state.activeCustomerLedger = await fetchCustomerDetail(
+        state.activeCustomerId
+      );
     }
     notify();
   } catch (err) {
@@ -369,10 +534,18 @@ function formatNumberedCandidatesPrompt(queriedName, candidates) {
   return `${head} ${items.join(" ")}`;
 }
 
-function buildEntryParchi({ name, amount, type, customer, spokenText, confidence }) {
+function buildEntryParchi({
+  name,
+  amount,
+  type,
+  customer,
+  spokenText,
+  confidence,
+}) {
   const custStatus = customer?.status || "new";
   const isExisting = custStatus === "existing" && customer?.id != null;
-  const isNear = custStatus === "near" && (customer?.candidates?.length || 0) > 0;
+  const isNear =
+    custStatus === "near" && (customer?.candidates?.length || 0) > 0;
   const resolvedName = isExisting ? customer.display_name || name : name;
 
   return {
@@ -445,7 +618,9 @@ function enterConfirmingWithParchi(parchiObj, { isCorrection = false } = {}) {
     state.expecting = "choose";
   } else {
     state.chooseContext = null;
-    state.expecting = parchiObj.requiresButtonConfirm ? "large_confirm" : "confirm";
+    state.expecting = parchiObj.requiresButtonConfirm
+      ? "large_confirm"
+      : "confirm";
   }
 
   const prompt = buildParchiReadbackPrompt(parchiObj, { isCorrection });
@@ -764,7 +939,11 @@ function handleTotalOwedAnswer(res) {
 }
 
 function handleTodayAnswer(res) {
-  const result = res.result || { credit_total: 0, payment_total: 0, entries: 0 };
+  const result = res.result || {
+    credit_total: 0,
+    payment_total: 0,
+    entries: 0,
+  };
   const spoken = t("today_summary_spoken", {
     credit: result.credit_total,
     payment: result.payment_total,
@@ -881,7 +1060,11 @@ function isNewCommandIntent(res) {
   return false;
 }
 
-export async function processTranscript(text, alternatives = []) {
+export async function processTranscript(
+  text,
+  alternatives = [],
+  { fromTyped = false } = {}
+) {
   const trimmed = String(text || "").trim();
   if (!trimmed) {
     return;
@@ -889,34 +1072,46 @@ export async function processTranscript(text, alternatives = []) {
 
   clearPostSpeechTimer();
   clearSessionIdleTimer();
-  stopListening();
-  cancelSpeech();
+  clearFaintTimer();
+  stopListening("interpret");
+
+  if (fromTyped) {
+    openAttentionWindow({ startCountdown: true });
+  }
+
+  const needWake = !fromTyped && state.shopMode && !state.attentionOpen;
+  const allowOneTimeUnknownHelp = fromTyped || state.manualTapHelpEligible;
+  state.manualTapHelpEligible = false;
 
   state.session.failures = 0;
   state.session.lastHeardAt = Date.now();
 
-  const activeExpecting = state.expecting;
+  let activeExpecting = needWake ? "command" : state.expecting;
   const previousParchi = state.parchi;
   const previousPending = state.pending;
   const previousChoose = state.chooseContext;
 
-  state.phase = STATES.INTERPRETING;
-  state.finalText = trimmed;
-  state.interimText = "";
-  state.lastRawTranscript = trimmed;
-  state.lastAlternatives = Array.isArray(alternatives)
-    ? alternatives.slice(0, 3)
-    : [];
-  state.errorMessage = "";
-  state.statusMessage = t("seal_busy");
-  notify();
+  if (!needWake) {
+    state.phase = STATES.INTERPRETING;
+    state.finalText = trimmed;
+    state.interimText = "";
+    state.faintText = "";
+    state.lastRawTranscript = trimmed;
+    state.lastAlternatives = Array.isArray(alternatives)
+      ? alternatives.slice(0, 3)
+      : [];
+    state.errorMessage = "";
+    state.statusMessage = t("seal_busy");
+    notify();
+  }
 
   try {
     const isSlotExpecting =
-      activeExpecting === "slot" ||
-      activeExpecting === "slot_type" ||
-      activeExpecting === "slot_amount" ||
-      activeExpecting === "slot_name";
+      !needWake &&
+      (activeExpecting === "slot" ||
+        activeExpecting === "slot_type" ||
+        activeExpecting === "slot_amount" ||
+        activeExpecting === "slot_name");
 
     const pendingPayload =
       isSlotExpecting && previousPending
@@ -927,13 +1122,55 @@ export async function processTranscript(text, alternatives = []) {
           }
         : null;
 
+    const gateParam = needWake ? "wake_required" : null;
+    logDebug(
+      `interpret req: gate=${gateParam || "none"} exp=${activeExpecting} text="${trimmed}"`
+    );
+
     const res = await interpretVoice({
       text: trimmed,
       alternatives,
       language: state.language,
       expecting: activeExpecting,
       pending: pendingPayload,
+      gate: gateParam,
     });
+
+    logDebug(
+      `interpret res: intent=${res.intent} wake=${res.wake ?? "-"} conf=${res.confidence} recWord=${Boolean(res.has_recognised_word)}`
+    );
+
+    // F1: Closed attention window wake-word gate
+    if (needWake) {
+      if (!res.wake) {
+        // Ignore background speech without the wake word completely
+        scheduleAutoListen(150, "command");
+        return;
+      }
+
+      // Wake word heard! Open the attention window.
+      openAttentionWindow({ startCountdown: true });
+
+      if (!res.remaining_text) {
+        // Bare "Khata" / "Hey Khata" -> acknowledge with short cue ("Listening." / "बोलिए।" / "சொல்லுங்கள்.")
+        state.finalText = trimmed;
+        state.interimText = "";
+        state.faintText = "";
+        const cue = t("wake_ack");
+        state.statusMessage = cue;
+        notify();
+        speakAndContinueSession(cue, resolveCurrentExpectingMode());
+        return;
+      }
+
+      // "Khata, Ramesh 200 credit" -> parsed in one go
+      state.finalText = res.remaining_text;
+      state.interimText = "";
+      state.faintText = "";
+      activeExpecting = "command";
+    } else {
+      openAttentionWindow({ startCountdown: true });
+    }
 
     // 0A. Global voice command: STOP session (R16.3)
     if (res.intent === "STOP") {
@@ -943,6 +1180,7 @@ export async function processTranscript(text, alternatives = []) {
 
     // 0B. Global voice command: SWITCH_LANGUAGE (R22.1)
     if (res.intent === "SWITCH_LANGUAGE" && res.slots?.language) {
+      cancelSpeech("language-switch");
       setLanguage(res.slots.language);
       const greeting = t("session_start");
       state.statusMessage = greeting;
@@ -995,6 +1233,13 @@ export async function processTranscript(text, alternatives = []) {
           return;
         }
         selectBalanceCandidate(chosen);
+        return;
+      }
+
+      if (!isNewCommandIntent(res) && state.shopMode && !fromTyped && !res.has_recognised_word) {
+        state.phase = restingPhaseForActiveSlip();
+        showFaintUnknownOnWritingLine(trimmed);
+        scheduleAutoListen(200, resolveCurrentExpectingMode());
         return;
       }
     }
@@ -1054,6 +1299,15 @@ export async function processTranscript(text, alternatives = []) {
       }
 
       if (!isNewCommandIntent(res)) {
+        // F4: Only count/speak a retry on a pending slip if at least one recognised word was heard
+        if (state.shopMode && !fromTyped && !res.has_recognised_word) {
+          state.phase = STATES.CONFIRMING;
+          state.parchi = previousParchi;
+          showFaintUnknownOnWritingLine(trimmed);
+          scheduleAutoListen(200, resolveCurrentExpectingMode());
+          return;
+        }
+
         state.phase = STATES.CONFIRMING;
         state.parchi = previousParchi;
         state.parchi.retryHint = t("slip_retry_hint");
@@ -1078,7 +1332,7 @@ export async function processTranscript(text, alternatives = []) {
       if (previousPending.intent === "QUERY_BALANCE" && res.slots?.name) {
         state.expecting = "command";
         state.pending = null;
-        await processTranscript(`${res.slots.name} baaki`, []);
+        await processTranscript(`${res.slots.name} baaki`, [], { fromTyped });
         return;
       }
 
@@ -1092,18 +1346,26 @@ export async function processTranscript(text, alternatives = []) {
         (!previousPending.name && providedName);
 
       if (!filledNewSlot && !isNewCommandIntent(res)) {
+        // F4: Ignore background chatter with zero recognised vocabulary without increasing failCount
+        if (state.shopMode && !fromTyped && !res.has_recognised_word) {
+          state.phase = STATES.CLARIFYING;
+          state.pending = previousPending;
+          showFaintUnknownOnWritingLine(trimmed);
+          scheduleAutoListen(200, resolveCurrentExpectingMode());
+          return;
+        }
+
         state.phase = STATES.CLARIFYING;
         previousPending.failCount = (previousPending.failCount || 0) + 1;
         previousPending.retryHint = t("slip_retry_hint");
         state.pending = previousPending;
 
-        // R17.5: After two failures, show the buttons/examples and pause the session.
+        // R17.5: After two genuine failures, show the buttons/examples and pause the session.
         if (previousPending.failCount >= 2) {
           pauseSession({ speak: true });
           return;
         }
 
-        // First failure: say what it expects once more with an example, keep pending entry, and listen again
         const retryPrompt = retryPromptForMissingSlot(previousPending.missing);
         previousPending.promptText = retryPrompt;
         state.statusMessage = retryPrompt;
@@ -1178,7 +1440,7 @@ export async function processTranscript(text, alternatives = []) {
             intent: res.intent,
             ...slots,
             customer: res.customer,
-            spoken_text: trimmed,
+            spoken_text: state.finalText || trimmed,
             failCount: 0,
           },
           effectiveMissing
@@ -1191,7 +1453,7 @@ export async function processTranscript(text, alternatives = []) {
         amount: slots.amount,
         type: slots.type,
         customer: res.customer,
-        spokenText: trimmed,
+        spokenText: state.finalText || trimmed,
         confidence: res.confidence,
       });
       enterConfirmingWithParchi(parchi);
@@ -1201,7 +1463,9 @@ export async function processTranscript(text, alternatives = []) {
     if (res.intent === "QUERY_BALANCE") {
       state.unknownStreak = 0;
       if (!res.slots?.name || (res.missing && res.missing.includes("name"))) {
-        enterClarifying({ intent: "QUERY_BALANCE", name: null, failCount: 0 }, ["name"]);
+        enterClarifying({ intent: "QUERY_BALANCE", name: null, failCount: 0 }, [
+          "name",
+        ]);
         return;
       }
       handleBalanceAnswer(res, res.slots.name);
@@ -1251,7 +1515,20 @@ export async function processTranscript(text, alternatives = []) {
       return;
     }
 
-    // 5. Nothing understood in command mode -> UNKNOWN
+    // 5. Nothing understood in command mode -> F4 Shop mode quiet rule
+    if (state.shopMode && !allowOneTimeUnknownHelp) {
+      state.phase = restingPhaseForActiveSlip();
+      state.expecting = resolveCurrentExpectingMode();
+      state.errorMessage = "";
+      state.statusMessage = state.attentionOpen
+        ? t("seal_listening")
+        : t("seal_waiting");
+      showFaintUnknownOnWritingLine(trimmed);
+      scheduleAutoListen(200, state.expecting);
+      return;
+    }
+
+    // Spoken help once after an explicit seal tap (or when Shop mode is off)
     state.unknownStreak += 1;
     state.phase = STATES.UNKNOWN;
     state.expecting = "command";
@@ -1271,7 +1548,8 @@ export async function processTranscript(text, alternatives = []) {
       },
     });
   } catch (err) {
-    const key = err instanceof ApiError ? err.messageKey : "server_unreachable";
+    const key =
+      err instanceof ApiError ? err.messageKey : "server_unreachable";
     state.errorMessage = t(key);
     state.statusMessage = state.errorMessage;
     state.phase = restingPhaseForActiveSlip();
@@ -1288,8 +1566,8 @@ export async function submitClarifyingSlot({ type, amount, name }) {
 
   clearPostSpeechTimer();
   clearSessionIdleTimer();
-  stopListening();
-  cancelSpeech();
+  stopListening("slot-submit");
+  openAttentionWindow({ startCountdown: true });
 
   if (typeof name === "string") {
     const trimmedName = name.trim();
@@ -1299,7 +1577,7 @@ export async function submitClarifyingSlot({ type, amount, name }) {
       return;
     }
     state.expecting = "slot_name";
-    await processTranscript(trimmedName, []);
+    await processTranscript(trimmedName, [], { fromTyped: true });
     return;
   }
 
@@ -1350,9 +1628,8 @@ export async function submitClarifyingSlot({ type, amount, name }) {
 
 function beginListening(expectingMode) {
   clearPostSpeechTimer();
-  cancelSpeech();
 
-  if (!state.speechSupported || state.micBlocked) {
+  if (!state.speechSupported || state.micBlocked || isSpeaking()) {
     return;
   }
 
@@ -1364,15 +1641,25 @@ function beginListening(expectingMode) {
 
   const started = startListening({
     language: state.language,
+    expecting: state.expecting,
     onStart: () => {
       state.phase = STATES.LISTENING;
       state.micBlocked = false;
-      state.statusMessage = t("seal_listening");
+      state.statusMessage =
+        state.shopMode && !state.attentionOpen
+          ? t("seal_waiting")
+          : t("seal_listening");
       notify();
     },
     onInterim: (interim, finalSoFar) => {
       state.session.lastHeardAt = Date.now();
       armSessionSilenceTimer();
+      // Keep the writing line quiet while the Shop mode window is closed
+      if (state.shopMode && !state.attentionOpen) {
+        return;
+      }
+      clearFaintTimer();
+      state.faintText = "";
       state.interimText = interim;
       if (finalSoFar) {
         state.finalText = finalSoFar;
@@ -1384,55 +1671,68 @@ function beginListening(expectingMode) {
       state.session.failures = 0;
       processTranscript(finalTranscript, alternatives);
     },
+    onFilteredOut: () => {
+      // Quietly resume listening after echo/loudness/duration/confidence rejection
+      state.phase = restingPhaseForActiveSlip();
+      notify();
+      scheduleAutoListen(200, resolveCurrentExpectingMode());
+    },
     onError: (errorKey) => {
       clearSessionIdleTimer();
 
       if (errorKey === "mic_blocked") {
         state.micBlocked = true;
         state.session.paused = true;
+        state.attentionOpen = false;
         state.showTypedBox = true;
         state.errorMessage = t(errorKey);
         state.statusMessage = state.errorMessage;
         state.phase = restingPhaseForActiveSlip();
+        stopAudioMonitor();
         notify();
         return;
       }
       if (errorKey === "no_chrome") {
         state.speechSupported = false;
         state.session.paused = true;
+        state.attentionOpen = false;
         state.showTypedBox = true;
         state.errorMessage = t(errorKey);
         state.statusMessage = state.errorMessage;
         state.phase = restingPhaseForActiveSlip();
+        stopAudioMonitor();
         notify();
         return;
       }
 
-      // Silence / empty result handling in hands-free session (Addendum 3.1)
-      if (errorKey === "no_speech" && state.session.active && !state.session.paused) {
+      if (
+        errorKey === "no_speech" &&
+        state.session.active &&
+        !state.session.paused
+      ) {
+        // In Shop mode, stay continuously listening for "Khata" without pausing or complaining
+        if (state.shopMode) {
+          state.phase = restingPhaseForActiveSlip();
+          notify();
+          scheduleAutoListen(250, resolveCurrentExpectingMode());
+          return;
+        }
+
         const silentMs = Date.now() - state.session.lastHeardAt;
         if (silentMs >= SESSION_SILENCE_PAUSE_MS) {
-          // 20 s of silence -> pause silently
           pauseSession({ speak: false });
           return;
         }
 
         state.session.failures += 1;
         if (state.session.failures >= MAX_CONSECUTIVE_FAILURES) {
-          // 3 empty results in a row -> pause and say "Tap the seal to continue"
           pauseSession({ speak: true });
           return;
         }
 
-        // Restart listening if failures < 3
         state.phase = restingPhaseForActiveSlip();
         notify();
-        postSpeechTimerId = window.setTimeout(() => {
-          postSpeechTimerId = null;
-          if (state.session.active && !state.session.paused) {
-            beginListening(resolveCurrentExpectingMode());
-          }
-        }, 300);
+        scheduleAutoListen(300, resolveCurrentExpectingMode());
         return;
       }
 
@@ -1457,10 +1757,11 @@ function beginListening(expectingMode) {
 
 /**
  * Handle a tap on the brass seal (or Space key):
- * - If session not started: start session, speak greeting, then listen.
- * - If speaking: cancel speech and start listening immediately (barge-in).
- * - If listening: pause the session.
- * - If paused: resume the session and start listening.
+ * - If speaking: barge-in (cancelSpeech("barge-in")), open attention window, and start listening.
+ * - If session not started: start session + audio monitor, open attention window, speak greeting, then listen.
+ * - If Shop mode attention window is closed ("Say Khata, or tap"): open attention window and listen actively.
+ * - If actively listening with open window: pause the session.
+ * - If paused: resume session + audio monitor, open attention window, and start listening.
  */
 export function handleSealTap() {
   clearPostSpeechTimer();
@@ -1470,20 +1771,17 @@ export function handleSealTap() {
     return;
   }
 
-  // Barge-in while speaking: cancel speech and start listening
+  // Barge-in while speaking: cancel speech and start listening immediately
   if (isSpeaking()) {
-    cancelSpeech();
+    cancelSpeech("barge-in");
     state.session.active = true;
     state.session.paused = false;
     state.session.failures = 0;
     state.session.lastHeardAt = Date.now();
+    state.manualTapHelpEligible = true;
+    startAudioMonitor();
+    openAttentionWindow({ startCountdown: true });
     beginListening(resolveCurrentExpectingMode());
-    return;
-  }
-
-  // Tap while listening: pause the session (Addendum 3.1)
-  if (state.phase === STATES.LISTENING) {
-    pauseSession({ speak: false });
     return;
   }
 
@@ -1493,6 +1791,9 @@ export function handleSealTap() {
     state.session.paused = false;
     state.session.failures = 0;
     state.session.lastHeardAt = Date.now();
+    state.manualTapHelpEligible = true;
+    startAudioMonitor();
+    openAttentionWindow({ startCountdown: false });
     const greeting = t("session_start");
     state.statusMessage = greeting;
     notify();
@@ -1501,22 +1802,74 @@ export function handleSealTap() {
   }
 
   // Resume from paused state
-  state.session.paused = false;
-  state.session.failures = 0;
-  state.session.lastHeardAt = Date.now();
-  if (state.parchi) {
-    state.parchi.retryHint = "";
+  if (state.session.paused) {
+    state.session.paused = false;
+    state.session.failures = 0;
+    state.session.lastHeardAt = Date.now();
+    state.manualTapHelpEligible = true;
+    if (state.parchi) {
+      state.parchi.retryHint = "";
+    }
+    if (state.pending) {
+      state.pending.retryHint = "";
+    }
+    startAudioMonitor();
+    openAttentionWindow({ startCountdown: true });
+    beginListening(resolveCurrentExpectingMode());
+    return;
   }
-  if (state.pending) {
-    state.pending.retryHint = "";
+
+  // Tap while Shop mode window is closed ("Say Khata, or tap"): open attention window immediately
+  if (state.shopMode && !state.attentionOpen) {
+    state.manualTapHelpEligible = true;
+    state.session.failures = 0;
+    state.session.lastHeardAt = Date.now();
+    openAttentionWindow({ startCountdown: true });
+    state.statusMessage = t("seal_listening");
+    notify();
+    if (state.phase !== STATES.LISTENING) {
+      beginListening(resolveCurrentExpectingMode());
+    }
+    return;
   }
+
+  // Tap while actively listening with open window: pause the session
+  if (state.phase === STATES.LISTENING) {
+    pauseSession({ speak: false });
+    return;
+  }
+
+  // Otherwise (e.g., between speech end and 600ms auto-listen timer): open window & listen now
+  state.manualTapHelpEligible = true;
+  openAttentionWindow({ startCountdown: true });
   beginListening(resolveCurrentExpectingMode());
 }
 
-export function selectParchiCandidate(candidate, { speakReadback = false } = {}) {
+export function toggleShopMode() {
+  state.shopMode = !state.shopMode;
+  writeSavedShopMode(state.shopMode);
+  logDebug(`shop mode toggled -> ${state.shopMode ? "ON" : "OFF"}`);
+
+  if (state.session.active && !state.session.paused) {
+    if (state.shopMode) {
+      openAttentionWindow({ startCountdown: true });
+    } else {
+      clearAttentionTimer();
+      state.attentionOpen = true;
+      armSessionSilenceTimer();
+    }
+  }
+  notify();
+}
+
+export function selectParchiCandidate(
+  candidate,
+  { speakReadback = false } = {}
+) {
   if (!state.parchi) {
     return;
   }
+  openAttentionWindow({ startCountdown: true });
   state.chooseContext = null;
   if (candidate === null) {
     state.parchi.resolvedCustomerId = null;
@@ -1548,15 +1901,21 @@ export function selectParchiCandidate(candidate, { speakReadback = false } = {})
 export function beginParchiInlineEdit() {
   clearPostSpeechTimer();
   clearSessionIdleTimer();
-  stopListening();
-  cancelSpeech();
+  stopListening("inline-edit");
+  if (isSpeaking()) {
+    cancelSpeech("barge-in");
+  }
+  openAttentionWindow({ startCountdown: true });
   if (state.phase === STATES.LISTENING) {
     state.phase = restingPhaseForActiveSlip();
     notify();
   }
 }
 
-export function updateParchiFields({ name, amount, type }, { silent = false } = {}) {
+export function updateParchiFields(
+  { name, amount, type },
+  { silent = false } = {}
+) {
   if (!state.parchi) {
     return false;
   }
@@ -1592,7 +1951,11 @@ export function updateParchiFields({ name, amount, type }, { silent = false } = 
 
   if (amount !== undefined) {
     const parsedAmt = Number(amount);
-    if (Number.isInteger(parsedAmt) && parsedAmt >= 1 && parsedAmt <= 10_000_000) {
+    if (
+      Number.isInteger(parsedAmt) &&
+      parsedAmt >= 1 &&
+      parsedAmt <= 10_000_000
+    ) {
       state.parchi.amount = parsedAmt;
       state.parchi.requiresButtonConfirm = parsedAmt > LARGE_AMOUNT_THRESHOLD;
       if (valid) {
@@ -1625,8 +1988,11 @@ export async function confirmCurrentParchi({
 
   clearPostSpeechTimer();
   clearSessionIdleTimer();
-  stopListening();
-  cancelSpeech();
+  stopListening("confirm-save");
+  if (!byVoice && isSpeaking()) {
+    cancelSpeech("barge-in");
+  }
+  openAttentionWindow({ startCountdown: false });
 
   if (parchi.needsCandidateChoice) {
     state.phase = STATES.CONFIRMING;
@@ -1641,8 +2007,6 @@ export async function confirmCurrentParchi({
     return;
   }
 
-  // R20.1: amounts above ₹1,00,000 require saying "confirm" ("pakka" / "உறுதி") or pressing Save.
-  // A plain "yes" by voice asks the user to say "confirm".
   if (byVoice && parchi.requiresButtonConfirm && !confirmedLarge) {
     state.phase = STATES.CONFIRMING;
     const largePrompt = t("large_amount_spoken", { amount: parchi.amount });
@@ -1711,9 +2075,8 @@ export async function confirmCurrentParchi({
     await refreshLedgerData();
     notify();
 
-    // Speak "Saved. Next?" at 820 ms as the stamp lands (0 ms under reduced motion).
-    // Uses postSpeechTimerId so any seal tap/barge-in cancels it cleanly, and
-    // speakAndContinueSession still starts LISTENING 400 ms after speech ends.
+    // Speak "Saved. Next?" at 820 ms as the stamp lands (0 ms under reduced motion),
+    // then start listening 600 ms after speech ends.
     const prefersReduced = Boolean(
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
     );
@@ -1741,12 +2104,16 @@ export async function confirmCurrentParchi({
       }, stampLandDelayMs);
     }
   } catch (err) {
-    const key = err instanceof ApiError ? err.messageKey : "server_unreachable";
+    const key =
+      err instanceof ApiError ? err.messageKey : "server_unreachable";
     state.phase = STATES.CONFIRMING;
     state.parchi = parchi;
-    state.expecting = parchi.requiresButtonConfirm ? "large_confirm" : "confirm";
+    state.expecting = parchi.requiresButtonConfirm
+      ? "large_confirm"
+      : "confirm";
     state.errorMessage = t(key);
     state.statusMessage = state.errorMessage;
+    openAttentionWindow({ startCountdown: true });
     notify();
   }
 }
@@ -1754,8 +2121,10 @@ export async function confirmCurrentParchi({
 export function cancelCurrentParchi({ byVoice = false } = {}) {
   clearPostSpeechTimer();
   clearSessionIdleTimer();
-  stopListening();
-  cancelSpeech();
+  stopListening("cancel-parchi");
+  if (!byVoice && isSpeaking()) {
+    cancelSpeech("barge-in");
+  }
 
   state.phase = STATES.IDLE;
   state.parchi = null;
@@ -1771,12 +2140,22 @@ export function cancelCurrentParchi({ byVoice = false } = {}) {
     notify();
     speakAndContinueSession(msg, "command");
   } else {
-    state.statusMessage = t("seal_idle");
-    notify();
+    if (state.session.active && !state.session.paused) {
+      openAttentionWindow({ startCountdown: true });
+      state.statusMessage = t("seal_listening");
+      notify();
+      scheduleAutoListen(POST_SPEECH_LISTEN_DELAY_MS, "command");
+    } else {
+      state.statusMessage = t("seal_idle");
+      notify();
+    }
   }
 }
 
-export async function openCustomerLedger(customerId, { speakSummary = false } = {}) {
+export async function openCustomerLedger(
+  customerId,
+  { speakSummary = false } = {}
+) {
   if (customerId == null) {
     state.activeCustomerId = null;
     state.activeCustomerLedger = null;
@@ -1812,7 +2191,8 @@ export async function openCustomerLedger(customerId, { speakSummary = false } = 
       speakAndContinueSession(spoken, "command");
     }
   } catch (err) {
-    const key = err instanceof ApiError ? err.messageKey : "server_unreachable";
+    const key =
+      err instanceof ApiError ? err.messageKey : "server_unreachable";
     state.errorMessage = t(key);
     notify();
   }
@@ -1823,7 +2203,8 @@ export async function loadSampleKhata() {
     await seedDemoKhata(false);
     await refreshLedgerData();
   } catch (err) {
-    const key = err instanceof ApiError ? err.messageKey : "server_unreachable";
+    const key =
+      err instanceof ApiError ? err.messageKey : "server_unreachable";
     state.errorMessage = t(key);
     notify();
   }
@@ -1832,8 +2213,8 @@ export async function loadSampleKhata() {
 export function switchLanguage(lang) {
   clearPostSpeechTimer();
   clearSessionIdleTimer();
-  stopListening();
-  cancelSpeech();
+  stopListening("language-switch");
+  cancelSpeech("language-switch");
   setLanguage(lang);
 
   if (state.session.active && !state.session.paused) {
@@ -1858,11 +2239,18 @@ export function setMobileTab(tab) {
 
 export function initStore() {
   state.language = getLanguage();
+  state.shopMode = readSavedShopMode();
   state.statusMessage = t("seal_idle");
   if (!state.speechSupported) {
     state.errorMessage = t("no_chrome");
     state.showTypedBox = true;
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && !state.session.active) {
+      stopAudioMonitor();
+    }
+  });
 
   onLanguageChange((newLang) => {
     state.language = newLang;
