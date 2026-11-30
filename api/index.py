@@ -1,18 +1,23 @@
 """Vercel Serverless Function entrypoint for Voice Khata FastAPI backend."""
 
+import mimetypes
 import os
 import sys
 from pathlib import Path
 
+from fastapi.staticfiles import StaticFiles
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 BACKEND_DIR = ROOT_DIR / "backend"
+FRONTEND_PUBLIC_DIR = ROOT_DIR / "frontend" / "public"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 # Vercel Function filesystems are read-only outside /tmp.
 os.environ.setdefault("DB_PATH", "/tmp/khata.db")
 
-from fastapi.staticfiles import StaticFiles
+mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("image/svg+xml", ".svg")
 
 from app.config import get_db_path
 from app.db import get_db, init_db
@@ -32,8 +37,11 @@ def _bootstrap_serverless_db() -> None:
 
 _bootstrap_serverless_db()
 
-STATIC_DIR = ROOT_DIR / "frontend" / "public"
-if STATIC_DIR.is_dir():
-    app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
+if FRONTEND_PUBLIC_DIR.is_dir():
+    app.mount(
+        "/",
+        StaticFiles(directory=str(FRONTEND_PUBLIC_DIR), html=True),
+        name="frontend",
+    )
 
 __all__ = ["app"]
