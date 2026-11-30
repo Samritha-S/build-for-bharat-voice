@@ -1,7 +1,71 @@
 /**
  * Motion and reduced-motion rules (css/motion.css).
+ * Follows design.md 8.4 and 8.7:
+ * - Only ambient motion is the brass seal's slow 4s idle breath.
+ * - Listening fallback: three staggered expanding brass rings.
+ * - Speaking: subtle outward sound-wave pulse.
+ * - Thinking: steady notched spinner rotation.
+ * - Writing line: 120ms left-to-right ink reveal per new word.
+ * - Parchi enter: 12px drop + 1deg settle over 220ms, cubic-bezier(.2,.7,.2,1), no bounce.
  */
 
+/* 1. Idle seal breath (4s, scale 1 -> 1.03) */
+@keyframes seal-breath {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.03);
+  }
+}
+
+.brass-seal[data-state="idle"] {
+  animation: seal-breath var(--dur-breath) ease-in-out infinite;
+}
+
+/* 2. Listening 3-ring CSS pulse fallback (when Web Audio meter is not active) */
+@keyframes seal-ring-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.78;
+  }
+  100% {
+    transform: scale(1.56);
+    opacity: 0;
+  }
+}
+
+.seal-well[data-state="listening"]:not([data-audio-mode="live"]) .seal-ring-1 {
+  animation: seal-ring-pulse 1.65s var(--ease-khata) 0s infinite;
+}
+
+.seal-well[data-state="listening"]:not([data-audio-mode="live"]) .seal-ring-2 {
+  animation: seal-ring-pulse 1.65s var(--ease-khata) 0.55s infinite;
+}
+
+.seal-well[data-state="listening"]:not([data-audio-mode="live"]) .seal-ring-3 {
+  animation: seal-ring-pulse 1.65s var(--ease-khata) 1.1s infinite;
+}
+
+/* 3. Speaking wave ring pulse */
+@keyframes seal-speak-wave {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.88;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.48;
+  }
+}
+
+.seal-well[data-state="speaking"] .seal-state-ring {
+  animation: seal-speak-wave 1.1s var(--ease-khata) infinite;
+}
+
+/* 4. Thinking / busy spinner */
 @keyframes spin-ring {
   to {
     transform: rotate(360deg);
@@ -13,12 +77,73 @@
   animation: spin-ring 0.9s linear infinite;
 }
 
+/* 5. Word-by-word fountain-pen ink reveal (120ms left-to-right, Indic matra headroom) */
+@keyframes ink-word-reveal {
+  from {
+    clip-path: inset(-25% 100% -25% -4%);
+  }
+  to {
+    clip-path: inset(-25% -4% -25% -4%);
+  }
+}
+
+.writing-word--reveal {
+  animation: ink-word-reveal var(--dur-word) var(--ease-khata) backwards;
+}
+
+.writing-word--step-1 {
+  animation-delay: 40ms;
+}
+
+.writing-word--step-2 {
+  animation-delay: 80ms;
+}
+
+.writing-word--step-3 {
+  animation-delay: 120ms;
+}
+
+/* 6. Parchi enter animation (12px drop + 1deg settle over 220ms, no bounce) */
+@keyframes parchi-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) rotate(-1deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg);
+  }
+}
+
+.parchi,
+.answer-slip {
+  transform-origin: top center;
+  animation: parchi-enter var(--dur-parchi) var(--ease-khata) both;
+}
+
+/* 7. Reduced motion path (design.md 8.7) */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .brass-seal[data-state="idle"],
+  .parchi,
+  .answer-slip,
+  .writing-word--reveal {
+    animation: none !important;
+    transform: none !important;
+    clip-path: none;
+  }
+
+  /* Keep the torn zigzag bottom edge on the parchi even under reduced motion */
+  .parchi,
+  .answer-slip {
+    clip-path: var(--parchi-tear-polygon);
   }
 }

@@ -26,6 +26,7 @@
             role="tab"
             class="lang-tab is-active"
             data-lang="en-IN"
+            lang="en"
             aria-selected="true"
           >
             English
@@ -35,6 +36,7 @@
             role="tab"
             class="lang-tab"
             data-lang="hi-IN"
+            lang="hi"
             aria-selected="false"
           >
             हिन्दी
@@ -44,6 +46,7 @@
             role="tab"
             class="lang-tab"
             data-lang="ta-IN"
+            lang="ta"
             aria-selected="false"
           >
             தமிழ்
@@ -69,30 +72,87 @@
           aria-labelledby="app-title"
         >
           <div class="seal-stage">
-            <button
-              type="button"
-              id="seal-btn"
-              class="brass-seal"
-              data-state="idle"
-              aria-label="Tap and speak"
-              aria-pressed="false"
-            >
-              <svg
-                class="seal-glyph"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
+            <div class="seal-well" id="seal-well" data-state="idle">
+              <span class="seal-ring seal-ring-1" aria-hidden="true"></span>
+              <span class="seal-ring seal-ring-2" aria-hidden="true"></span>
+              <span class="seal-ring seal-ring-3" aria-hidden="true"></span>
+              <span class="seal-state-ring" aria-hidden="true"></span>
+              <button
+                type="button"
+                id="seal-btn"
+                class="brass-seal"
+                data-state="idle"
+                aria-label="Tap and speak"
+                aria-pressed="false"
               >
-                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                <line x1="12" x2="12" y1="19" y2="22" />
-              </svg>
-              <span class="seal-spinner" aria-hidden="true"></span>
-            </button>
+                <!-- Microphone glyph: idle and listening -->
+                <svg
+                  class="seal-glyph seal-glyph--mic"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <circle class="mic-live-dot" cx="12" cy="8.5" r="1.4" fill="currentColor" stroke="none" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                  <line x1="9" x2="15" y1="22" y2="22" />
+                </svg>
+
+                <!-- Speaker + sound arcs glyph: speaking -->
+                <svg
+                  class="seal-glyph seal-glyph--speak"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                  <path d="M19 5.5a9.5 9.5 0 0 1 0 13" />
+                </svg>
+
+                <!-- Pause bars glyph: paused -->
+                <svg
+                  class="seal-glyph seal-glyph--pause"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <rect x="6.5" y="5" width="4" height="14" rx="0.8" />
+                  <rect x="13.5" y="5" width="4" height="14" rx="0.8" />
+                </svg>
+
+                <!-- Microphone-off glyph: disabled / mic blocked -->
+                <svg
+                  class="seal-glyph seal-glyph--off"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <line x1="3" y1="3" x2="21" y2="21" />
+                  <path d="M9 9v3a3 3 0 0 0 5.12 2.12" />
+                  <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33" />
+                  <path d="M17 16.95A7 7 0 0 1 5 12v-2" />
+                  <path d="M19 10v2c0 .48-.05.95-.14 1.4" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                </svg>
+
+                <!-- Notched spinner ring: thinking / busy -->
+                <span class="seal-spinner" aria-hidden="true"></span>
+              </button>
+            </div>
             <p class="seal-label" id="seal-label">Tap and speak</p>
           </div>
 

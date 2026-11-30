@@ -411,7 +411,7 @@ function createEntryParchiView(initialParchi) {
 
 function createClarifyingView(missingSlot) {
   const box = document.createElement("article");
-  box.className = "parchi";
+  box.className = "parchi parchi--clarify";
 
   const contextEl = document.createElement("p");
   contextEl.className = "parchi-status-note is-hidden";

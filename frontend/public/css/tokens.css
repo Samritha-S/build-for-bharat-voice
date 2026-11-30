@@ -1,53 +1,155 @@
 /**
- * Design tokens (css/tokens.css) — design.md section 8.2.
- * All colours and font families live in this file only.
+ * Design tokens (css/tokens.css) — design.md sections 8.2, 8.5, 8.7.
+ * Colours, font stacks, type scale, spacing, radii, and stepped shadows live here only.
  */
 
-:root {
-  /* Core palette (design.md 8.2) */
+:root,
+html[lang="en"],
+html[lang="hi"] {
+  /* Core bahi-khata palette (exact hex values from design.md 8.2) */
   --cloth: #4E1812;
-  --cloth-dark: #38100C;
   --paper: #EAE0B5;
-  --paper-shade: #DDD1A0;
   --slip: #F7F1D8;
   --ink: #14284B;
-  --ink-muted: rgba(20, 40, 75, 0.7);
-  --ink-interim: rgba(20, 40, 75, 0.55);
   --rule: #B4372B;
   --udhaar: #A62F24;
   --jama: #2D6A4F;
   --brass: #C9962B;
-  --brass-rim: #9C711B;
 
-  /* Font stacks (Phase 4 adds self-hosted @font-face rules) */
-  --font-serif: "Tiro Devanagari Hindi", Georgia, serif;
-  --font-sans: "Hind", system-ui, -apple-system, sans-serif;
+  /* Same-hue derived tints (design.md 8.2 & 8.5) */
+  --cloth-dark: #3A110D;
+  --cloth-shadow: #2B0C09;
+  --on-cloth-muted: rgba(234, 224, 181, 0.82);
+
+  --paper-shade: #D8CC98;
+  --paper-edge-1: #D8CC98;
+  --paper-edge-2: #C5B77E;
+  --paper-edge-3: #AE9F65;
+  --paper-hover: rgba(20, 40, 75, 0.04);
+
+  --ink-muted: rgba(20, 40, 75, 0.70);
+  --ink-interim: rgba(20, 40, 75, 0.55);
+  --ink-quiet-border: rgba(20, 40, 75, 0.34);
+
+  --brass-rim: #966D1B;
+  --brass-ring: rgba(201, 150, 43, 0.55);
+  --brass-ring-faint: rgba(201, 150, 43, 0.28);
+
+  /* SVG surface textures (design.md 8.5 — no CSS gradients) */
+  --surface-cloth: url("/img/cloth-weave.svg");
+  --surface-paper: url("/img/paper-grain.svg");
+
+  /* Font families selected by html[lang] (design.md 8.2) */
+  --font-serif: "Tiro Devanagari Hindi", "Tiro Tamil", Georgia, serif;
+  --font-sans: "Hind", "Hind Madurai", system-ui, -apple-system, sans-serif;
 
   /* Type scale (1.25 ratio, base 18px — design.md 8.2) */
-  --text-xs: 0.875rem;   /* 14px */
-  --text-base: 1.125rem; /* 18px */
-  --text-md: 1.375rem;   /* 22px */
-  --text-lg: 1.75rem;    /* 28px */
-  --text-xl: 2.1875rem;  /* 35px */
-  --text-display: 3.5rem;/* 56px */
+  --text-xs: 0.875rem;     /* 14px */
+  --text-base: 1.125rem;   /* 18px */
+  --text-md: 1.375rem;     /* 22px */
+  --text-lg: 1.75rem;      /* 28px */
+  --text-xl: 2.1875rem;    /* 35px */
+  --text-display: 3.5rem;  /* 56px */
 
-  /* Spacing & radii */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
+  /* Line heights & measure (design.md 8.2) */
+  --leading-body: 1.5;
+  --leading-serif: 1.6;
+  --leading-tight: 1.15;
+  --measure-max: 60ch;
 
+  /* Spacing scale */
+  --space-1: 0.25rem;  /* 4px */
+  --space-2: 0.5rem;   /* 8px */
+  --space-3: 0.75rem;  /* 12px */
+  --space-4: 1rem;     /* 16px */
+  --space-5: 1.5rem;   /* 24px */
+  --space-6: 2rem;     /* 32px */
+  --space-7: 2.5rem;   /* 40px */
+
+  /* Intentional radii (design.md 8.5 — no pills or badges) */
+  --radius-none: 0px;
   --radius-paper: 2px;
   --radius-btn: 3px;
   --radius-seal: 50%;
 
+  /* Control dimensions (design.md 8.4 & 8.9) */
   --touch-min: 48px;
   --btn-parchi-height: 56px;
+  --seal-size: 112px;
+  --seal-size-mobile: 96px;
+
+  /* Hard stepped shadows — zero blur (design.md 8.4 & 8.5) */
+  --shadow-seal-pressed:
+    inset 0 2px 0 var(--cloth-shadow),
+    0 2px 0 var(--cloth-shadow);
+  --shadow-seal-active:
+    inset 0 3px 0 var(--cloth-shadow),
+    0 1px 0 var(--cloth-shadow);
+  --shadow-stepped-paper:
+    1px 1px 0 var(--paper-edge-1),
+    2px 2px 0 var(--paper-edge-2),
+    3px 3px 0 var(--paper-edge-3);
+  --shadow-stepped-parchi-filter:
+    drop-shadow(1px 1px 0 var(--paper-edge-1))
+    drop-shadow(1px 1px 0 var(--paper-edge-2))
+    drop-shadow(1px 1px 0 var(--paper-edge-3));
+
+  /* Torn bottom edge polygon for parchi and answer slips (design.md 8.4) */
+  --parchi-tear-polygon: polygon(
+    0% 0%,
+    100% 0%,
+    100% calc(100% - 7px),
+    97.5% 100%,
+    95% calc(100% - 7px),
+    92.5% 100%,
+    90% calc(100% - 7px),
+    87.5% 100%,
+    85% calc(100% - 7px),
+    82.5% 100%,
+    80% calc(100% - 7px),
+    77.5% 100%,
+    75% calc(100% - 7px),
+    72.5% 100%,
+    70% calc(100% - 7px),
+    67.5% 100%,
+    65% calc(100% - 7px),
+    62.5% 100%,
+    60% calc(100% - 7px),
+    57.5% 100%,
+    55% calc(100% - 7px),
+    52.5% 100%,
+    50% calc(100% - 7px),
+    47.5% 100%,
+    45% calc(100% - 7px),
+    42.5% 100%,
+    40% calc(100% - 7px),
+    37.5% 100%,
+    35% calc(100% - 7px),
+    32.5% 100%,
+    30% calc(100% - 7px),
+    27.5% 100%,
+    25% calc(100% - 7px),
+    22.5% 100%,
+    20% calc(100% - 7px),
+    17.5% 100%,
+    15% calc(100% - 7px),
+    12.5% 100%,
+    10% calc(100% - 7px),
+    7.5% 100%,
+    5% calc(100% - 7px),
+    2.5% 100%,
+    0% calc(100% - 7px)
+  );
+
+  /* Motion curve & durations (design.md 8.4, 8.7) */
+  --ease-khata: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-word: 120ms;
+  --dur-parchi: 220ms;
+  --dur-ui: 180ms;
+  --dur-breath: 4s;
 }
 
 html[lang="ta"] {
-  --font-serif: "Tiro Tamil", Georgia, serif;
-  --font-sans: "Hind Madurai", system-ui, -apple-system, sans-serif;
+  --font-serif: "Tiro Tamil", "Tiro Devanagari Hindi", Georgia, serif;
+  --font-sans: "Hind Madurai", "Hind", system-ui, -apple-system, sans-serif;
 }

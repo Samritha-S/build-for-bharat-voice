@@ -1,9 +1,12 @@
 /**
- * Left cloth cover (voice desk), brass seal, writing line, and typed fallback (css/cover.css).
+ * Left cloth cover (voice desk), five-state brass seal, ruled writing line,
+ * quiet secondary typed fallback, and pencilled notes (css/cover.css).
+ * Follows design.md 8.3–8.5, 8.9 and voice-first-addendum.md 3.4.
  */
 
 .voice-desk {
   background-color: var(--cloth);
+  background-image: var(--surface-cloth);
   color: var(--slip);
   padding: var(--space-5);
   display: flex;
@@ -12,24 +15,164 @@
   gap: var(--space-4);
 }
 
+@media (min-width: 1024px) {
+  .voice-desk {
+    border-right: 2px solid var(--cloth-dark);
+  }
+}
+
+/* ---- Brass seal stage & five session states (design.md 8.4 & addendum 3.4) ---- */
 .seal-stage {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  padding-top: var(--space-2);
 }
 
+.seal-well {
+  position: relative;
+  width: var(--seal-size);
+  height: var(--seal-size);
+  margin: var(--space-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 599px) {
+  .seal-well {
+    width: var(--seal-size-mobile);
+    height: var(--seal-size-mobile);
+  }
+}
+
+/* Three concentric brass rings for listening (audio-level or CSS pulse fallback) */
+.seal-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-seal);
+  border: 2px solid var(--brass);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Live audio-level progressive enhancement bands (set via data-audio-band="0..4") */
+.seal-well[data-state="listening"][data-audio-mode="live"] .seal-ring {
+  transition:
+    transform var(--dur-word) var(--ease-khata),
+    opacity var(--dur-word) var(--ease-khata);
+}
+
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="0"] .seal-ring-1 {
+  transform: scale(1.10);
+  opacity: 0.55;
+}
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="0"] .seal-ring-2 {
+  transform: scale(1.18);
+  opacity: 0.25;
+}
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="0"] .seal-ring-3 {
+  transform: scale(1.24);
+  opacity: 0.10;
+}
+
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="1"] .seal-ring-1 {
+  transform: scale(1.15);
+  opacity: 0.70;
+}
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="1"] .seal-ring-2 {
+  transform: scale(1.26);
+  opacity: 0.42;
+}
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="1"] .seal-ring-3 {
+  transform: scale(1.36);
+  opacity: 0.20;
+}
+
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="2"] .seal-ring-1 {
+  transform: scale(1.20);
+  opacity: 0.80;
+}
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="2"] .seal-ring-2 {
+  transform: scale(1.34);
+  opacity: 0.52;
+}
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="2"] .seal-ring-3 {
+  transform: scale(1.48);
+  opacity: 0.28;
+}
+
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="3"] .seal-ring-1 {
+  transform: scale(1.25);
+  opacity: 0.88;
+}
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="3"] .seal-ring-2 {
+  transform: scale(1.42);
+  opacity: 0.62;
+}
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="3"] .seal-ring-3 {
+  transform: scale(1.58);
+  opacity: 0.36;
+}
+
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="4"] .seal-ring-1 {
+  transform: scale(1.30);
+  opacity: 0.95;
+}
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="4"] .seal-ring-2 {
+  transform: scale(1.50);
+  opacity: 0.70;
+}
+.seal-well[data-state="listening"][data-audio-mode="live"][data-audio-band="4"] .seal-ring-3 {
+  transform: scale(1.68);
+  opacity: 0.44;
+}
+
+/* Secondary outer indicator ring for speaking (dashed wave) and paused (still dotted) */
+.seal-state-ring {
+  position: absolute;
+  inset: calc(-1 * var(--space-2));
+  border-radius: var(--radius-seal);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.seal-well[data-state="speaking"] .seal-state-ring {
+  border: 3px dashed var(--brass);
+  opacity: 0.9;
+}
+
+.seal-well[data-state="paused"] .seal-state-ring {
+  border: 2px dotted var(--brass);
+  opacity: 0.78;
+}
+
+/* Pressed brass seal button */
 .brass-seal {
-  width: 112px;
-  height: 112px;
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
   border-radius: var(--radius-seal);
   background-color: var(--brass);
   color: var(--cloth);
   border: 4px solid var(--brass-rim);
+  box-shadow: var(--shadow-seal-pressed);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition:
+    transform var(--dur-ui) var(--ease-khata),
+    opacity var(--dur-ui) var(--ease-khata);
+}
+
+.brass-seal:active:not(:disabled) {
+  box-shadow: var(--shadow-seal-active);
+  transform: translateY(1px);
 }
 
 .brass-seal:focus-visible {
@@ -37,41 +180,73 @@
   outline-offset: 4px;
 }
 
+/* State rim & button cues (never relying on colour alone) */
 .brass-seal[data-state="listening"] {
-  outline: 4px solid var(--slip);
-  outline-offset: 4px;
+  border-width: 5px;
+  box-shadow: var(--shadow-seal-active);
 }
 
 .brass-seal[data-state="speaking"] {
-  outline: 3px dashed var(--brass);
-  outline-offset: 4px;
+  border-style: double;
+  border-width: 6px;
+}
+
+.brass-seal[data-state="thinking"],
+.brass-seal[data-state="busy"] {
+  cursor: default;
 }
 
 .brass-seal[data-state="paused"] {
-  opacity: 0.82;
+  background-color: var(--brass);
+  border-style: solid;
 }
 
 .brass-seal[data-state="disabled"] {
   opacity: 0.55;
+  cursor: not-allowed;
 }
 
+/* Distinct central SVG marks per state */
 .seal-glyph {
-  width: 44px;
-  height: 44px;
+  display: none;
+  width: 42px;
+  height: 42px;
+}
+
+.mic-live-dot {
+  display: none;
+}
+
+.brass-seal[data-state="idle"] .seal-glyph--mic,
+.brass-seal[data-state="listening"] .seal-glyph--mic {
+  display: block;
+}
+
+.brass-seal[data-state="listening"] .mic-live-dot {
+  display: block;
+}
+
+.brass-seal[data-state="speaking"] .seal-glyph--speak {
+  display: block;
+}
+
+.brass-seal[data-state="paused"] .seal-glyph--pause {
+  display: block;
+  width: 38px;
+  height: 38px;
+}
+
+.brass-seal[data-state="disabled"] .seal-glyph--off {
+  display: block;
 }
 
 .seal-spinner {
   display: none;
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--cloth);
+  width: 36px;
+  height: 36px;
+  border: 4px solid var(--cloth);
   border-top-color: transparent;
   border-radius: var(--radius-seal);
-}
-
-.brass-seal[data-state="thinking"] .seal-glyph,
-.brass-seal[data-state="busy"] .seal-glyph {
-  display: none;
 }
 
 .brass-seal[data-state="thinking"] .seal-spinner,
@@ -80,54 +255,94 @@
 }
 
 .seal-label {
+  min-height: calc(var(--text-base) * var(--leading-body));
   font-size: var(--text-base);
   color: var(--paper);
   text-align: center;
+  max-width: var(--measure-max);
 }
 
+/* ---- Ruled paper writing strip under the seal (design.md 8.4) ---- */
 .writing-strip {
+  position: relative;
   width: 100%;
-  min-height: 3.5rem;
+  /* Reserved height for two serif lines so nothing jumps */
+  min-height: calc(var(--text-md) * var(--leading-serif) * 2 + var(--space-4));
   background-color: var(--paper);
+  background-image: var(--surface-paper);
   color: var(--ink);
   border-radius: var(--radius-paper);
+  border-left: 4px double var(--rule);
   border-bottom: 2px solid var(--rule);
+  box-shadow: var(--shadow-stepped-paper);
   padding: var(--space-2) var(--space-3);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+}
+
+/* Ruled ink line for the first line of speech (no CSS gradients) */
+.writing-strip::before {
+  content: "";
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  top: calc(var(--space-2) + var(--text-md) * var(--leading-serif));
+  height: 1px;
+  background-color: var(--rule);
+  opacity: 0.45;
+  pointer-events: none;
 }
 
 .writing-line {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: var(--measure-max);
   font-family: var(--font-serif);
   font-size: var(--text-md);
+  line-height: var(--leading-serif);
   color: var(--ink);
   word-break: break-word;
 }
 
-.writing-word-interim {
+.writing-word {
+  display: inline-block;
+  vertical-align: baseline;
+}
+
+.writing-word--final {
+  color: var(--ink);
+  transition: color var(--dur-word) var(--ease-khata);
+}
+
+.writing-word--interim {
   color: var(--ink-interim);
 }
 
 .debug-transcripts {
   width: 100%;
   font-size: var(--text-xs);
-  color: var(--paper);
+  color: var(--on-cloth-muted);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 
+/* ---- Notice & error strips ---- */
 .voice-notice,
 .voice-error {
   width: 100%;
   padding: var(--space-2) var(--space-3);
   background-color: var(--slip);
+  background-image: var(--surface-paper);
   color: var(--ink);
   border-left: 4px solid var(--rule);
   border-radius: var(--radius-paper);
+  box-shadow: var(--shadow-stepped-paper);
   font-size: var(--text-xs);
 }
 
+/* ---- Quiet secondary typed fallback (addendum 3.4 & R23.2) ---- */
 .typed-fallback-wrap {
   width: 100%;
   display: flex;
@@ -140,27 +355,41 @@
   min-height: var(--touch-min);
   background: transparent;
   border: none;
-  color: var(--paper);
+  border-radius: var(--radius-none);
+  color: var(--on-cloth-muted);
   text-decoration: underline;
+  text-underline-offset: 3px;
   font-size: var(--text-xs);
   cursor: pointer;
-  padding: var(--space-1) 0;
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+}
+
+.prefer-type-link:hover {
+  color: var(--slip);
+}
+
+.prefer-type-link:focus-visible {
+  outline: 3px solid var(--brass);
+  outline-offset: 2px;
 }
 
 .typed-form {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
 .typed-input {
-  flex: 1;
+  flex: 1 1 180px;
   min-height: var(--touch-min);
   padding: var(--space-2) var(--space-3);
-  background-color: var(--slip);
+  background-color: var(--paper);
+  background-image: var(--surface-paper);
   color: var(--ink);
   border: 1px solid var(--brass-rim);
   border-radius: var(--radius-btn);
+  font-size: var(--text-base);
 }
 
 .typed-input:focus-visible {
@@ -171,26 +400,43 @@
 .typed-submit {
   min-height: var(--touch-min);
   padding: var(--space-2) var(--space-4);
-  background-color: var(--brass);
-  color: var(--cloth);
-  font-weight: 600;
-  border: 2px solid var(--brass-rim);
+  background-color: transparent;
+  color: var(--paper);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  border: 1px solid var(--brass);
   border-radius: var(--radius-btn);
   cursor: pointer;
 }
 
+.typed-submit:hover {
+  background-color: var(--cloth-dark);
+  color: var(--slip);
+}
+
+.typed-submit:focus-visible {
+  outline: 3px solid var(--brass);
+  outline-offset: 2px;
+}
+
+/* ---- Pencilled example notes at 70% ink (design.md 8.4) ---- */
 .try-notes {
   width: 100%;
+  margin-top: auto;
   padding: var(--space-3);
   background-color: var(--paper);
+  background-image: var(--surface-paper);
   color: var(--ink-muted);
+  border-left: 3px solid var(--rule);
   border-radius: var(--radius-paper);
+  box-shadow: var(--shadow-stepped-paper);
   font-size: var(--text-xs);
 }
 
 .try-heading {
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: 700;
+  color: var(--ink-muted);
   margin-bottom: var(--space-1);
 }
 

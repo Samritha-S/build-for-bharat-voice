@@ -1,22 +1,39 @@
 /**
- * Parchi (confirmation slip), answer display, and stamp styling (css/slip.css).
+ * Parchi (confirmation slip), quiet secondary clarifying controls, answer slip,
+ * and rectangular double-bordered stamp (css/slip.css).
+ * Follows design.md 8.4, 8.5, 8.8, 8.9 and voice-first-addendum.md 3.4.
  */
 
+/* Stepped hard paper-edge shadow wraps the clipped torn parchi without blur */
 .parchi-slot {
   width: 100%;
+  filter: var(--shadow-stepped-parchi-filter);
 }
 
 .parchi,
 .answer-slip {
   width: 100%;
   background-color: var(--slip);
+  background-image: var(--surface-paper);
   color: var(--ink);
-  border-radius: var(--radius-paper);
-  padding: var(--space-4);
-  border: 1px solid var(--paper-shade);
+  border-top-left-radius: var(--radius-paper);
+  border-top-right-radius: var(--radius-paper);
+  border-top: 1px solid var(--paper-shade);
+  border-left: 1px solid var(--paper-shade);
+  border-right: 1px solid var(--paper-shade);
+  padding: var(--space-4) var(--space-4) calc(var(--space-4) + var(--space-3));
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  /* Torn zigzag bottom edge (design.md 8.3 & 8.4) */
+  clip-path: var(--parchi-tear-polygon);
+}
+
+.parchi button:focus-visible,
+.parchi input:focus-visible,
+.answer-slip button:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .parchi-header {
@@ -25,29 +42,44 @@
   gap: var(--space-1);
 }
 
+/* Tappable in-place editable fields */
 .parchi-name-btn,
 .parchi-amount-btn,
 .parchi-type-btn {
+  min-height: var(--touch-min);
   background: transparent;
   border: none;
-  border-bottom: 1px dashed var(--ink-muted);
+  border-bottom: 1px dashed var(--ink-quiet-border);
+  border-radius: var(--radius-none);
   color: var(--ink);
   text-align: left;
   cursor: pointer;
   padding: var(--space-1) 0;
 }
 
+.parchi-name-btn:hover:not(:disabled),
+.parchi-amount-btn:hover:not(:disabled),
+.parchi-type-btn:hover:not(:disabled) {
+  border-bottom-color: var(--ink);
+}
+
+/* Customer name in Tiro, 28px (design.md 8.4) */
 .parchi-name {
   font-family: var(--font-serif);
   font-size: var(--text-lg);
-  line-height: 1.4;
+  font-weight: 400;
+  line-height: var(--leading-serif);
+  color: var(--ink);
+  word-break: break-word;
 }
 
 .parchi-status-note {
   font-size: var(--text-xs);
   color: var(--ink-muted);
+  max-width: var(--measure-max);
 }
 
+/* Quiet plain-text candidate buttons ("Did you mean Rakesh?") */
 .candidate-list {
   display: flex;
   flex-wrap: wrap;
@@ -58,20 +90,27 @@
 .candidate-btn {
   min-height: var(--touch-min);
   padding: var(--space-1) var(--space-3);
-  background-color: var(--paper);
+  background-color: transparent;
   color: var(--ink);
-  border: 1px solid var(--ink);
+  border: 1px solid var(--ink-quiet-border);
   border-radius: var(--radius-btn);
   cursor: pointer;
   font-size: var(--text-xs);
 }
 
+.candidate-btn:hover {
+  background-color: var(--paper-hover);
+  border-color: var(--ink);
+}
+
+/* Amount at 56px tabular figures with red (Udhaar) or green (Jama) left rule */
 .parchi-amount-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding-left: var(--space-3);
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
   border-left: 4px solid var(--udhaar);
 }
 
@@ -82,14 +121,16 @@
 .parchi-amount {
   font-family: var(--font-serif);
   font-size: var(--text-display);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+  line-height: var(--leading-tight);
+  color: var(--ink);
 }
 
 .parchi-type-label {
   font-family: var(--font-serif);
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 400;
   color: var(--udhaar);
 }
 
@@ -100,13 +141,17 @@
 .parchi-warning {
   font-size: var(--text-xs);
   color: var(--udhaar);
-  font-weight: 600;
+  font-weight: 700;
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--udhaar);
 }
 
+/* Rectangular 56px Save and Cancel buttons (3px radius — design.md 8.4) */
 .parchi-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-3);
+  margin-top: var(--space-1);
 }
 
 .btn-save,
@@ -116,7 +161,7 @@
   min-height: var(--btn-parchi-height);
   border-radius: var(--radius-btn);
   font-size: var(--text-base);
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   padding: 0 var(--space-4);
 }
@@ -127,16 +172,8 @@
   border: 2px solid var(--ink);
 }
 
-.btn-type-udhaar {
-  background-color: transparent;
-  color: var(--udhaar);
-  border: 2px solid var(--udhaar);
-}
-
-.btn-type-jama {
-  background-color: transparent;
-  color: var(--jama);
-  border: 2px solid var(--jama);
+.btn-save:hover:not(:disabled) {
+  opacity: 0.92;
 }
 
 .btn-cancel {
@@ -145,10 +182,66 @@
   border: 2px solid var(--ink);
 }
 
+.btn-cancel:hover:not(:disabled) {
+  background-color: var(--paper-hover);
+}
+
+.btn-save:disabled,
+.btn-cancel:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* ---- Quiet secondary clarify controls below the spoken question (addendum 3.4 & R23.2) ---- */
+.parchi--clarify .parchi-name {
+  font-size: var(--text-md);
+}
+
 .clarify-controls {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--paper-shade);
+}
+
+.btn-type-udhaar,
+.btn-type-jama,
+.parchi--clarify .btn-save,
+.parchi--clarify .btn-cancel {
+  min-height: var(--touch-min);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  background-color: transparent;
+}
+
+.btn-type-udhaar {
+  color: var(--udhaar);
+  border: 1px solid var(--udhaar);
+}
+
+.btn-type-jama {
+  color: var(--jama);
+  border: 1px solid var(--jama);
+}
+
+.parchi--clarify .btn-save {
+  color: var(--ink);
+  border: 1px solid var(--ink);
+}
+
+.parchi--clarify .btn-cancel {
+  align-self: flex-start;
+  padding: 0 var(--space-3);
+  color: var(--ink-muted);
+  border: 1px solid var(--ink-quiet-border);
+}
+
+.btn-type-udhaar:hover:not(:disabled),
+.btn-type-jama:hover:not(:disabled),
+.parchi--clarify .btn-save:hover:not(:disabled),
+.parchi--clarify .btn-cancel:hover:not(:disabled) {
+  background-color: var(--paper-hover);
 }
 
 .clarify-input-row {
@@ -163,8 +256,10 @@
 }
 
 .clarify-examples {
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   background-color: var(--paper);
+  background-image: var(--surface-paper);
+  border-left: 2px solid var(--rule);
   border-radius: var(--radius-paper);
   font-size: var(--text-xs);
   color: var(--ink-muted);
@@ -185,17 +280,26 @@
   font-size: var(--text-lg);
 }
 
-/* Answer display (design.md 8.8 & task 3.7) */
+.parchi--clarify .inline-edit-input {
+  border-width: 1px;
+  border-color: var(--ink-quiet-border);
+  font-size: var(--text-base);
+}
+
+/* ---- Balance & summary answer slip (design.md 8.8) ---- */
 .answer-name {
   font-family: var(--font-serif);
   font-size: var(--text-lg);
+  font-weight: 400;
+  line-height: var(--leading-serif);
 }
 
 .answer-figure {
   font-family: var(--font-serif);
   font-size: var(--text-display);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+  line-height: var(--leading-tight);
   padding-bottom: var(--space-1);
   border-bottom: 4px double var(--rule);
 }
@@ -232,20 +336,24 @@
   min-height: var(--touch-min);
   background: transparent;
   border: none;
+  border-radius: var(--radius-none);
   color: var(--ink);
   text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
   font-size: var(--text-base);
 }
 
-/* Double-bordered rectangular stamp (design.md 8.4) */
+/* ---- Rectangular double-bordered stamp (design.md 8.4) ---- */
 .stamp-box {
   padding: var(--space-1) var(--space-3);
   border: 3px double var(--rule);
   border-radius: var(--radius-paper);
   color: var(--rule);
-  background-color: var(--slip);
+  background-color: transparent;
   font-family: var(--font-serif);
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 400;
+  transform: rotate(-6deg);
+  mix-blend-mode: multiply;
 }
