@@ -12,6 +12,8 @@ if str(BACKEND_DIR) not in sys.path:
 # Vercel Function filesystems are read-only outside /tmp.
 os.environ.setdefault("DB_PATH", "/tmp/khata.db")
 
+from fastapi.staticfiles import StaticFiles
+
 from app.config import get_db_path
 from app.db import get_db, init_db
 from app.main import app
@@ -29,5 +31,9 @@ def _bootstrap_serverless_db() -> None:
 
 
 _bootstrap_serverless_db()
+
+STATIC_DIR = ROOT_DIR / "frontend" / "public"
+if STATIC_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
 
 __all__ = ["app"]
