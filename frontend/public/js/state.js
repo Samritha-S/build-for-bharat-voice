@@ -4,6 +4,12 @@
  * Implements the state machine from design.md section 7.1:
  * IDLE -> LISTENING -> INTERPRETING -> (CLARIFYING | CONFIRMING | ANSWERING | UNKNOWN)
  * CONFIRMING -> SAVING -> SAVED -> IDLE
+ *
+ * Sticky-slip rules:
+ * - A pending entry in CLARIFYING or CONFIRMING is never discarded automatically.
+ * - Silence timeout, recognition error, or UNKNOWN reply stops the mic, keeps the slip
+ *   on screen, shows `slip_retry_hint`, and returns to CLARIFYING or CONFIRMING (not IDLE).
+ * - Auto-listen after a spoken prompt starts once and never loops.
  */
 
 import {
@@ -59,14 +65,31 @@ const state = {
   interimText: "",
   finalText: "",
   expecting: "command", // "command" | "confirm" | "slot"
-  pending: null, // { type, amount, name, customer, spoken_text, intent }
+  pending: null,
+  /*
+   * pending shape when CLARIFYING:
+   * {
+   *   id: string,
+   *   intent: string,
+   *   type: "credit" | "payment" | null,
+   *   amount: number | null,
+   *   name: string | null,
+   *   customer: object | null,
+   *   spoken_text: string,
+   *   missing: string[],
+   *   promptText: string,
+   *   failCount: number,
+   *   retryHint: string,
+   * }
+   */
   parchi: null,
   /*
-   * parchi shape when phase === CONFIRMING:
+   * parchi shape when CONFIRMING:
    * {
    *   kind: "entry" | "undo",
    *   client_request_id: string,
    *   name: string,
+   *   spokenName: string,
    *   amount: number,
    *   type: "credit" | "payment",
    *   spoken_text: string,
@@ -76,16 +99,10 @@ const state = {
    *   needsCandidateChoice: boolean,
    *   requiresButtonConfirm: boolean,
    *   undoEntryId: number|null,
+   *   retryHint: string,
    * }
    */
   answer: null,
-  /*
-   * answer shape when phase === ANSWERING:
-   * {
-   *   kind: "balance" | "today" | "undo_empty" | "undo_done",
-   *   data: object
-   * }
-   */
   unknownStreak: 0,
   customers: [],
   totalBaaki: 0,
@@ -119,6 +136,20 @@ export function subscribe(fn) {
   return () => subscribers.delete(fn);
 }
 
+/**
+ * Determine which resting state to return to when the microphone stops.
+ * Never returns IDLE if a parchi or clarifying slip is active.
+ */
+function restingPhaseForActiveSlip() {
+  if (state.parchi) {
+    return STATES.CONFIRMING;
+  }
+  if (state.pending) {
+    return STATES.CLARIFYING;
+  }
+  return STATES.IDLE;
+}
+
 export async function refreshLedgerData() {
   try {
     const [custData, todayData] = await Promise.all([
@@ -138,7 +169,10 @@ export async function refreshLedgerData() {
   }
 }
 
-function speakAndThenListen(spokenPrompt, nextExpecting) {
+/**
+ * Speak a prompt and auto-open the microphone ONCE after the utterance ends (+250 ms).
+ */
+function speakAndThenListenOnce(spokenPrompt, nextExpecting) {
   clearPostSpeechTimer();
   speakText(spokenPrompt, state.language, {
     onMissingVoice: () => {
@@ -146,8 +180,6 @@ function speakAndThenListen(spokenPrompt, nextExpecting) {
       notify();
     },
     onEnd: () => {
-      // Only open the mic automatically if we are still in CONFIRMING or CLARIFYING
-      // and speech recognition is available and not blocked.
       if (
         (state.phase === STATES.CONFIRMING || state.phase === STATES.CLARIFYING) &&
         state.speechSupported &&
@@ -209,11 +241,11 @@ function buildEntryParchi({ name, amount, type, customer, spokenText, confidence
       display_name: customer?.display_name ?? resolvedName,
       candidates: customer?.candidates || [],
     },
-    // Never auto-select when status === "near" (R5.2)
     resolvedCustomerId: isExisting ? customer.id : null,
     needsCandidateChoice: isNear,
     requiresButtonConfirm: Number(amount) > LARGE_AMOUNT_THRESHOLD,
     undoEntryId: null,
+    retryHint: "",
   };
 }
 
@@ -241,21 +273,32 @@ function enterConfirmingWithParchi(parchiObj) {
 
   state.statusMessage = prompt;
   notify();
-  speakAndThenListen(prompt, "confirm");
+  speakAndThenListenOnce(prompt, "confirm");
 }
 
 function enterClarifying(pendingObj, missingSlots) {
+  const prompt = promptForMissingSlot(missingSlots);
   state.phase = STATES.CLARIFYING;
   state.expecting = "slot";
-  state.pending = pendingObj;
+  state.pending = {
+    id: pendingObj.id || generateClientRequestId(),
+    intent: pendingObj.intent || "ADD_CREDIT",
+    type: pendingObj.type || null,
+    amount: pendingObj.amount || null,
+    name: pendingObj.name || null,
+    customer: pendingObj.customer || null,
+    spoken_text: pendingObj.spoken_text || "",
+    missing: missingSlots,
+    promptText: prompt,
+    failCount: pendingObj.failCount || 0,
+    retryHint: "",
+  };
   state.parchi = null;
   state.answer = null;
   state.errorMessage = "";
-
-  const prompt = promptForMissingSlot(missingSlots);
   state.statusMessage = prompt;
   notify();
-  speakAndThenListen(prompt, "slot");
+  speakAndThenListenOnce(prompt, "slot");
 }
 
 function computeMissingEntrySlots(slots) {
@@ -305,7 +348,6 @@ function handleBalanceAnswer(res, fallbackName) {
     return;
   }
 
-  // Candidate matches exist (exact-key collision or near matches) -> "Which X?"
   const candidates = res.result?.candidates || res.customer?.candidates || [];
   const queriedName =
     res.slots?.name || fallbackName || candidates[0]?.display_name || "";
@@ -327,7 +369,6 @@ function handleBalanceAnswer(res, fallbackName) {
     return;
   }
 
-  // Zero candidates -> "No account found"
   const spoken = t("customer_not_found", { name: queriedName });
   state.answer = {
     kind: "balance",
@@ -343,9 +384,6 @@ function handleBalanceAnswer(res, fallbackName) {
   speakOnly(spoken);
 }
 
-/**
- * Show and speak the balance for a candidate customer selected from "Which X?".
- */
 export function selectBalanceCandidate(cand) {
   if (!cand) {
     return;
@@ -444,8 +482,27 @@ function handleUndoResponse(res) {
     needsCandidateChoice: false,
     requiresButtonConfirm: false,
     undoEntryId: entry.id,
+    retryHint: "",
   };
   enterConfirmingWithParchi(undoParchi);
+}
+
+function isNewCommandIntent(res) {
+  if (
+    res.intent === "QUERY_TODAY" ||
+    res.intent === "UNDO" ||
+    (res.intent === "QUERY_BALANCE" && Boolean(res.slots?.name))
+  ) {
+    return true;
+  }
+  if (
+    (res.intent === "ADD_CREDIT" || res.intent === "ADD_PAYMENT") &&
+    res.slots?.name &&
+    res.slots?.amount
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export async function processTranscript(text, alternatives = []) {
@@ -487,7 +544,7 @@ export async function processTranscript(text, alternatives = []) {
       pending: pendingPayload,
     });
 
-    // 1. Handling confirmation responses ("yes" / "no")
+    // 1. Handling confirmation responses ("yes" / "no") when parchi is on screen
     if (activeExpecting === "confirm" && previousParchi) {
       if (res.intent === "YES") {
         state.parchi = previousParchi;
@@ -498,64 +555,100 @@ export async function processTranscript(text, alternatives = []) {
         cancelCurrentParchi();
         return;
       }
-      // If user said something else while confirming, restore parchi and keep confirming
-      state.phase = STATES.CONFIRMING;
-      state.parchi = previousParchi;
-      state.expecting = "confirm";
-      state.errorMessage = t("not_understood");
-      notify();
-      return;
+      // If the user started a different command by voice, fall through to command handling
+      if (!isNewCommandIntent(res)) {
+        // Keep the parchi on screen, show retry hint, return to CONFIRMING (do not auto-listen)
+        state.phase = STATES.CONFIRMING;
+        state.parchi = previousParchi;
+        state.parchi.retryHint = t("slip_retry_hint");
+        state.expecting = "confirm";
+        state.statusMessage = state.parchi.retryHint;
+        notify();
+        return;
+      }
     }
 
     // 2. Handling slot filling in CLARIFYING
     if (activeExpecting === "slot" && previousPending) {
+      if (res.intent === "NO") {
+        cancelCurrentParchi();
+        return;
+      }
+
       if (previousPending.intent === "QUERY_BALANCE" && res.slots?.name) {
-        // Re-interpret as a full balance query now that we have the name
         state.expecting = "command";
         state.pending = null;
         await processTranscript(`${res.slots.name} baaki`, []);
         return;
       }
 
-      const mergedSlots = {
-        type: res.slots?.type || previousPending.type || null,
-        amount: res.slots?.amount || previousPending.amount || null,
-        name: res.slots?.name || previousPending.name || null,
-      };
-      const mergedCustomer =
-        res.slots?.name && res.customer && res.customer.status !== "none"
-          ? res.customer
-          : previousPending.customer;
-      const combinedSpoken = `${previousPending.spoken_text || ""} ${trimmed}`.trim();
+      // Check whether the user's reply filled at least one missing slot
+      const providedType = res.slots?.type || null;
+      const providedAmount = res.slots?.amount || null;
+      const providedName = res.slots?.name || null;
 
-      const stillMissing = computeMissingEntrySlots(mergedSlots);
-      if (stillMissing.length > 0) {
-        enterClarifying(
-          {
-            ...previousPending,
-            ...mergedSlots,
-            customer: mergedCustomer,
-            spoken_text: combinedSpoken,
-          },
-          stillMissing
-        );
+      const filledNewSlot =
+        (!previousPending.type && providedType) ||
+        (!previousPending.amount && providedAmount) ||
+        (!previousPending.name && providedName);
+
+      if (!filledNewSlot && !isNewCommandIntent(res)) {
+        // Keep the clarifying slip on screen, increment failure count, do not loop mic
+        state.phase = STATES.CLARIFYING;
+        state.expecting = "slot";
+        previousPending.failCount = (previousPending.failCount || 0) + 1;
+        previousPending.retryHint = t("slip_retry_hint");
+        state.pending = previousPending;
+        state.statusMessage = previousPending.retryHint;
+        notify();
         return;
       }
 
-      state.unknownStreak = 0;
-      const parchi = buildEntryParchi({
-        name: mergedSlots.name,
-        amount: mergedSlots.amount,
-        type: mergedSlots.type,
-        customer: mergedCustomer,
-        spokenText: combinedSpoken,
-        confidence: res.confidence,
-      });
-      enterConfirmingWithParchi(parchi);
-      return;
+      if (filledNewSlot) {
+        const mergedSlots = {
+          type: providedType || previousPending.type || null,
+          amount: providedAmount || previousPending.amount || null,
+          name: providedName || previousPending.name || null,
+        };
+        const mergedCustomer =
+          providedName &&
+          providedName !== previousPending.name &&
+          res.customer &&
+          res.customer.status !== "none"
+            ? res.customer
+            : previousPending.customer;
+        const combinedSpoken = `${previousPending.spoken_text || ""} ${trimmed}`.trim();
+
+        const stillMissing = computeMissingEntrySlots(mergedSlots);
+        if (stillMissing.length > 0) {
+          enterClarifying(
+            {
+              ...previousPending,
+              ...mergedSlots,
+              customer: mergedCustomer,
+              spoken_text: combinedSpoken,
+              failCount: 0,
+            },
+            stillMissing
+          );
+          return;
+        }
+
+        state.unknownStreak = 0;
+        const parchi = buildEntryParchi({
+          name: mergedSlots.name,
+          amount: mergedSlots.amount,
+          type: mergedSlots.type,
+          customer: mergedCustomer,
+          spokenText: combinedSpoken,
+          confidence: res.confidence,
+        });
+        enterConfirmingWithParchi(parchi);
+        return;
+      }
     }
 
-    // 3. Standard command interpretation
+    // 3. Standard command interpretation (or a new command started by voice)
     if (res.intent === "ADD_CREDIT" || res.intent === "ADD_PAYMENT") {
       state.unknownStreak = 0;
       const slots = {
@@ -565,7 +658,6 @@ export async function processTranscript(text, alternatives = []) {
       };
       const missing = computeMissingEntrySlots(slots);
 
-      // Never treat an entry with missing slots as complete: go to CLARIFYING
       if (missing.length > 0 || (res.missing && res.missing.length > 0)) {
         const effectiveMissing = missing.length > 0 ? missing : res.missing;
         enterClarifying(
@@ -574,6 +666,7 @@ export async function processTranscript(text, alternatives = []) {
             ...slots,
             customer: res.customer,
             spoken_text: trimmed,
+            failCount: 0,
           },
           effectiveMissing
         );
@@ -595,7 +688,7 @@ export async function processTranscript(text, alternatives = []) {
     if (res.intent === "QUERY_BALANCE") {
       state.unknownStreak = 0;
       if (!res.slots?.name || (res.missing && res.missing.includes("name"))) {
-        enterClarifying({ intent: "QUERY_BALANCE", name: null }, ["name"]);
+        enterClarifying({ intent: "QUERY_BALANCE", name: null, failCount: 0 }, ["name"]);
         return;
       }
       handleBalanceAnswer(res, res.slots.name);
@@ -614,7 +707,7 @@ export async function processTranscript(text, alternatives = []) {
       return;
     }
 
-    // 4. Nothing understood -> UNKNOWN
+    // 4. Nothing understood in IDLE/command mode -> UNKNOWN
     state.unknownStreak += 1;
     state.phase = STATES.UNKNOWN;
     state.expecting = "command";
@@ -641,12 +734,87 @@ export async function processTranscript(text, alternatives = []) {
       state.phase = STATES.CONFIRMING;
       state.parchi = previousParchi;
       state.expecting = "confirm";
+    } else if (previousPending) {
+      state.phase = STATES.CLARIFYING;
+      state.pending = previousPending;
+      state.expecting = "slot";
     } else {
       state.phase = STATES.IDLE;
       state.expecting = "command";
     }
     notify();
   }
+}
+
+/**
+ * Fill a missing slot directly from the CLARIFYING slip's buttons or inputs.
+ */
+export async function submitClarifyingSlot({ type, amount, name }) {
+  const pending = state.pending;
+  if (!pending) {
+    return;
+  }
+
+  clearPostSpeechTimer();
+  stopListening();
+  cancelSpeech();
+
+  // If the user submitted a name, run it through processTranscript so backend phonetic matching runs
+  if (typeof name === "string") {
+    const trimmedName = name.trim();
+    if (!trimmedName || trimmedName.length > 60) {
+      state.errorMessage = t("invalid_name");
+      notify();
+      return;
+    }
+    state.expecting = "slot";
+    await processTranscript(trimmedName, []);
+    return;
+  }
+
+  if (amount !== undefined) {
+    const parsedAmt = Number(amount);
+    if (!Number.isInteger(parsedAmt) || parsedAmt < 1 || parsedAmt > 10_000_000) {
+      state.errorMessage = t("invalid_amount");
+      notify();
+      return;
+    }
+    pending.amount = parsedAmt;
+  }
+
+  if (type === "credit" || type === "payment") {
+    pending.type = type;
+  }
+
+  state.errorMessage = "";
+  const mergedSlots = {
+    type: pending.type || null,
+    amount: pending.amount || null,
+    name: pending.name || null,
+  };
+  const stillMissing = computeMissingEntrySlots(mergedSlots);
+
+  if (stillMissing.length > 0) {
+    enterClarifying(
+      {
+        ...pending,
+        ...mergedSlots,
+        failCount: 0,
+      },
+      stillMissing
+    );
+    return;
+  }
+
+  const parchi = buildEntryParchi({
+    name: mergedSlots.name,
+    amount: mergedSlots.amount,
+    type: mergedSlots.type,
+    customer: pending.customer,
+    spokenText: pending.spoken_text,
+    confidence: 0.9,
+  });
+  enterConfirmingWithParchi(parchi);
 }
 
 function beginListening(expectingMode) {
@@ -682,21 +850,46 @@ function beginListening(expectingMode) {
       if (errorKey === "no_chrome") {
         state.speechSupported = false;
       }
-      state.errorMessage = t(errorKey);
-      state.statusMessage = state.errorMessage;
-      state.phase = state.parchi ? STATES.CONFIRMING : STATES.IDLE;
+
+      const nextPhase = restingPhaseForActiveSlip();
+      state.phase = nextPhase;
+
+      if (nextPhase === STATES.CONFIRMING && state.parchi) {
+        state.parchi.retryHint = t("slip_retry_hint");
+        state.statusMessage = state.parchi.retryHint;
+        if (errorKey !== "no_speech") {
+          state.errorMessage = t(errorKey);
+        }
+      } else if (nextPhase === STATES.CLARIFYING && state.pending) {
+        state.pending.retryHint = t("slip_retry_hint");
+        state.statusMessage = state.pending.retryHint;
+        if (errorKey !== "no_speech") {
+          state.errorMessage = t(errorKey);
+        }
+      } else {
+        state.errorMessage = t(errorKey);
+        state.statusMessage = state.errorMessage;
+      }
       notify();
     },
     onEnd: () => {
       if (state.phase === STATES.LISTENING) {
-        state.phase = state.parchi ? STATES.CONFIRMING : STATES.IDLE;
+        const nextPhase = restingPhaseForActiveSlip();
+        state.phase = nextPhase;
+        if (nextPhase === STATES.CONFIRMING && state.parchi) {
+          state.parchi.retryHint = state.parchi.retryHint || t("slip_retry_hint");
+          state.statusMessage = state.parchi.retryHint;
+        } else if (nextPhase === STATES.CLARIFYING && state.pending) {
+          state.pending.retryHint = state.pending.retryHint || t("slip_retry_hint");
+          state.statusMessage = state.pending.retryHint;
+        }
         notify();
       }
     },
   });
 
   if (!started) {
-    state.phase = state.parchi ? STATES.CONFIRMING : STATES.IDLE;
+    state.phase = restingPhaseForActiveSlip();
     notify();
   }
 }
@@ -711,41 +904,44 @@ export function handleSealTap() {
     return;
   }
 
-  // If already listening, stop listening and return to previous resting state
   if (state.phase === STATES.LISTENING) {
     stopListening();
-    state.phase = state.parchi ? STATES.CONFIRMING : STATES.IDLE;
-    state.statusMessage = t("seal_idle");
+    const nextPhase = restingPhaseForActiveSlip();
+    state.phase = nextPhase;
+    if (nextPhase === STATES.CONFIRMING && state.parchi) {
+      state.parchi.retryHint = t("slip_retry_hint");
+      state.statusMessage = state.parchi.retryHint;
+    } else if (nextPhase === STATES.CLARIFYING && state.pending) {
+      state.pending.retryHint = t("slip_retry_hint");
+      state.statusMessage = state.pending.retryHint;
+    } else {
+      state.statusMessage = t("seal_idle");
+    }
     notify();
     return;
   }
 
-  // Barge-in: cancel ongoing speech and immediately open the microphone
   if (isSpeaking()) {
     cancelSpeech();
   }
 
-  if (state.phase === STATES.CONFIRMING && state.parchi) {
+  if (state.parchi) {
+    state.parchi.retryHint = "";
     beginListening("confirm");
-  } else if (state.phase === STATES.CLARIFYING && state.pending) {
+  } else if (state.pending) {
+    state.pending.retryHint = "";
     beginListening("slot");
   } else {
-    state.parchi = null;
-    state.pending = null;
     state.answer = null;
     beginListening("command");
   }
 }
 
-/**
- * Select a candidate customer on a "near" match parchi (or choose "keep as new").
- */
 export function selectParchiCandidate(candidate) {
   if (!state.parchi) {
     return;
   }
   if (candidate === null) {
-    // Keep as a brand-new customer with the spoken name
     state.parchi.resolvedCustomerId = null;
     state.parchi.name = state.parchi.spokenName || state.parchi.name;
     state.parchi.customer.status = "new";
@@ -762,22 +958,16 @@ export function selectParchiCandidate(candidate) {
   notify();
 }
 
-/**
- * Pause any active listening/speaking when the user begins editing parchi fields in place.
- */
 export function beginParchiInlineEdit() {
   clearPostSpeechTimer();
   stopListening();
   cancelSpeech();
   if (state.phase === STATES.LISTENING) {
-    state.phase = STATES.CONFIRMING;
+    state.phase = restingPhaseForActiveSlip();
     notify();
   }
 }
 
-/**
- * Edit name, amount, or type in place on the parchi before saving.
- */
 export function updateParchiFields({ name, amount, type }, { silent = false } = {}) {
   if (!state.parchi) {
     return false;
@@ -836,9 +1026,6 @@ export function updateParchiFields({ name, amount, type }, { silent = false } = 
   return valid;
 }
 
-/**
- * Confirm and save the active parchi (entry or undo).
- */
 export async function confirmCurrentParchi({ byVoice = false } = {}) {
   const parchi = state.parchi;
   if (!parchi || state.phase === STATES.SAVING) {
@@ -849,7 +1036,6 @@ export async function confirmCurrentParchi({ byVoice = false } = {}) {
   stopListening();
   cancelSpeech();
 
-  // R5.2: never auto-save a "near" match if the user hasn't picked a candidate
   if (parchi.needsCandidateChoice) {
     state.phase = STATES.CONFIRMING;
     state.errorMessage = t("choose_customer_first");
@@ -859,7 +1045,6 @@ export async function confirmCurrentParchi({ byVoice = false } = {}) {
     return;
   }
 
-  // R3.5: amounts above ₹1,00,000 require a button press (voice "yes" alone is not enough)
   if (byVoice && parchi.requiresButtonConfirm) {
     state.phase = STATES.CONFIRMING;
     state.errorMessage = t("large_amount_warning");
@@ -880,6 +1065,7 @@ export async function confirmCurrentParchi({ byVoice = false } = {}) {
       const spoken = t("undo_done");
       state.phase = STATES.SAVED;
       state.parchi = null;
+      state.pending = null;
       state.expecting = "command";
       state.statusMessage = spoken;
       state.answer = { kind: "undo_done", spoken };
@@ -920,6 +1106,7 @@ export async function confirmCurrentParchi({ byVoice = false } = {}) {
     const spokenSaved = t("stamp");
     state.phase = STATES.SAVED;
     state.parchi = null;
+    state.pending = null;
     state.expecting = "command";
     state.statusMessage = spokenSaved;
     await refreshLedgerData();
@@ -1018,6 +1205,15 @@ export function initStore() {
   onLanguageChange((newLang) => {
     state.language = newLang;
     state.voiceNoticeKey = null;
+    if (state.pending) {
+      state.pending.promptText = promptForMissingSlot(state.pending.missing);
+      if (state.pending.retryHint) {
+        state.pending.retryHint = t("slip_retry_hint");
+      }
+    }
+    if (state.parchi && state.parchi.retryHint) {
+      state.parchi.retryHint = t("slip_retry_hint");
+    }
     state.statusMessage = t("seal_idle");
     if (!state.speechSupported) {
       state.errorMessage = t("no_chrome");

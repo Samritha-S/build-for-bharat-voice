@@ -1,6 +1,14 @@
 {
-  "credit_words": ["udhaar", "udhar", "credit", "owe", "owes", "debit", "given"],
-  "payment_words": ["jama", "paid", "pay", "received", "receive", "returned", "settled"],
+  "credit_words": [
+    "udhaar", "udhar", "udhari", "udhaari", "उधार", "उधारी", "उधर",
+    "credit", "owe", "owes", "debit", "given", "கடன்", "கடனா", "கடன", "kadan", "kadana"
+  ],
+  "payment_words": [
+    "jama", "jamaa", "jamai", "jamayi", "जमा", "जमाई",
+    "diye", "diya", "दिए", "दिये", "दिया",
+    "paid", "pay", "received", "receive", "returned", "settled",
+    "வரவு", "வரவா", "varavu", "கொடுத்தார்", "கொடுத்தான்"
+  ],
   "balance_words": ["baaki", "baki", "balance", "owe", "owes", "pending", "due", "how much"],
   "today_words": ["aaj", "today", "todays"],
   "total_words": ["total", "summary"],

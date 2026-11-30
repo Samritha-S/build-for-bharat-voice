@@ -1,6 +1,14 @@
 {
-  "credit_words": ["udhaar", "udhar", "उधार", "उधारी", "credit", "लिखो", "लिख"],
-  "payment_words": ["jama", "जमा", "diye", "diya", "दिए", "दिये", "दिया", "paid", "received", "वापस"],
+  "credit_words": [
+    "udhaar", "udhar", "udhari", "udhaari", "उधार", "उधारी", "उधर",
+    "credit", "लिखो", "लिख", "கடன்", "கடனா", "கடன", "kadan", "kadana"
+  ],
+  "payment_words": [
+    "jama", "jamaa", "jamai", "jamayi", "जमा", "जमाई",
+    "diye", "diya", "दिए", "दिये", "दिया",
+    "paid", "pay", "received", "receive", "वापस",
+    "வரவு", "வரவா", "varavu", "கொடுத்தார்", "கொடுத்தான்"
+  ],
   "balance_words": ["baaki", "baki", "बाकी", "बकाया", "balance", "owe", "owes", "कितना"],
   "today_words": ["aaj", "आज", "today", "todays"],
   "total_words": ["total", "कुल", "मोटा", "टोटल", "हिसाब"],
@@ -12,8 +20,8 @@
   ],
   "stop_words": [
     "ko", "ne", "ka", "ki", "ke", "se", "me", "mein", "को", "ने", "का", "की", "के", "से", "में",
-    "है", "हैं", "था", "दो", "कर", "किए", "किया", "करें", "kiye", "kiya", "पिछली", "एंट्री", "खाता", "add", "for", "to", "from",
-    "please", "i", "main", "मैं"
+    "है", "हैं", "था", "दो", "कर", "किए", "किया", "करें", "kiye", "kiya", "पिछली", "एंट्री", "खाता",
+    "add", "for", "to", "from", "please", "i", "main", "मैं"
   ],
   "honorifics": [
     "bhai", "bhaiya", "ji", "anna", "akka", "sir", "madam", "uncle", "aunty",

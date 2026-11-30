@@ -110,7 +110,9 @@
 }
 
 .btn-save,
-.btn-cancel {
+.btn-cancel,
+.btn-type-udhaar,
+.btn-type-jama {
   min-height: var(--btn-parchi-height);
   border-radius: var(--radius-btn);
   font-size: var(--text-base);
@@ -125,10 +127,50 @@
   border: 2px solid var(--ink);
 }
 
+.btn-type-udhaar {
+  background-color: var(--udhaar);
+  color: var(--slip);
+  border: 2px solid var(--udhaar);
+}
+
+.btn-type-jama {
+  background-color: var(--jama);
+  color: var(--slip);
+  border: 2px solid var(--jama);
+}
+
 .btn-cancel {
   background-color: transparent;
   color: var(--ink);
   border: 2px solid var(--ink);
+}
+
+.clarify-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.clarify-input-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-2);
+}
+
+.parchi-retry-hint {
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+}
+
+.clarify-examples {
+  padding: var(--space-2);
+  background-color: var(--paper);
+  border-radius: var(--radius-paper);
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 
 .inline-edit-input {

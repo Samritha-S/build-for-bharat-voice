@@ -3,11 +3,12 @@
 from dataclasses import dataclass, field
 
 from app.nlu.lexicon import load_lexicon
-from app.nlu.names import extract_name, strip_tamil_case_suffix
+from app.nlu.names import _levenshtein, extract_name, strip_tamil_case_suffix
 from app.nlu.normalize import normalize_text, tokenize
 from app.nlu.numbers import select_amount
 
 _SELF_PRONOUNS = {"i", "me", "my", "main", "मैं", "நான்"}
+_AMBIGUOUS_UDHAR_TOKEN = "उधर"
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,41 @@ def _resolve_gave_intent(tokens: list[str], known_non_names: set[str]) -> str:
         if tok not in known_non_names and not tok.isdigit():
             return "ADD_PAYMENT"
     return "ADD_CREDIT"
+
+
+def _find_fuzzy_type_matches(
+    tokens: list[str],
+    excluded_indices: set[int],
+    known_words: set[str],
+    credit_words: set[str],
+    payment_words: set[str],
+) -> tuple[bool, bool, set[int]]:
+    """Match Latin tokens of length >= 5 within edit distance 1 of a lexicon type word.
+
+    Only called when an amount is present in the sentence.
+    Returns `(fuzzy_credit, fuzzy_payment, matched_token_indices)`.
+    """
+    latin_credit = {w for w in credit_words if w.isascii() and w.isalpha() and len(w) >= 4}
+    latin_payment = {w for w in payment_words if w.isascii() and w.isalpha() and len(w) >= 4}
+
+    fuzzy_credit = False
+    fuzzy_payment = False
+    matched_indices: set[int] = set()
+
+    for idx, tok in enumerate(tokens):
+        if idx in excluded_indices or tok in known_words:
+            continue
+        if not (tok.isascii() and tok.isalpha() and len(tok) >= 5):
+            continue
+
+        if any(_levenshtein(tok, target) == 1 for target in latin_credit):
+            fuzzy_credit = True
+            matched_indices.add(idx)
+        elif any(_levenshtein(tok, target) == 1 for target in latin_payment):
+            fuzzy_payment = True
+            matched_indices.add(idx)
+
+    return fuzzy_credit, fuzzy_payment, matched_indices
 
 
 def _parse_single(
@@ -130,12 +166,25 @@ def _parse_single(
         | kw["stop_words"]
         | kw["particles_giver_is_customer"]
         | kw["particles_giver_is_shop"]
-        | {"gave"}
+        | {"gave", _AMBIGUOUS_UDHAR_TOKEN}
     )
-    # Also include yes/no words only when not expecting confirm? No, keep them out of names
-    # unless needed, wait: 'aam' / 'ji' shouldn't become a name.
     if expecting == "confirm":
         all_known = all_known | kw["yes_words"] | kw["no_words"]
+
+    strict_credit_words = kw["credit_words"] - {_AMBIGUOUS_UDHAR_TOKEN}
+
+    # Fuzzy type matching for Latin tokens of length >= 5, ONLY when sentence has an amount
+    fuzzy_credit = False
+    fuzzy_payment = False
+    if amount is not None:
+        fuzzy_credit, fuzzy_payment, fuzzy_indices = _find_fuzzy_type_matches(
+            tokens,
+            excluded_indices,
+            all_known | kw["honorifics"],
+            strict_credit_words,
+            kw["payment_words"],
+        )
+        excluded_indices.update(fuzzy_indices)
 
     name = extract_name(tokens, excluded_indices, all_known, kw["honorifics"])
 
@@ -154,15 +203,29 @@ def _parse_single(
     # 6. Determine entry type (credit vs payment)
     has_giver_customer = bool(token_set & kw["particles_giver_is_customer"])
     has_giver_shop = bool(token_set & kw["particles_giver_is_shop"])
-    has_payment = bool(token_set & kw["payment_words"])
-    has_credit = bool(token_set & kw["credit_words"])
+    has_payment = bool(token_set & kw["payment_words"]) or fuzzy_payment
+    has_strict_credit = bool(token_set & strict_credit_words) or fuzzy_credit
+    effective_amount = amount if amount is not None else (pending or {}).get("amount")
+    effective_name = name if name is not None else (pending or {}).get("name")
+    # "उधर" is accepted as credit ONLY when both an amount and a name are present
+    has_udhar_mishearing = (
+        (_AMBIGUOUS_UDHAR_TOKEN in token_set)
+        and (effective_amount is not None)
+        and (effective_name is not None)
+    )
+    has_credit = has_strict_credit or has_udhar_mishearing
+    used_only_udhar_mishearing = has_udhar_mishearing and not has_strict_credit
     has_gave = "gave" in token_set
 
     entry_type: str | None = None
     unambiguous_type = False
 
     if has_gave:
-        entry_type = "payment" if _resolve_gave_intent(tokens, all_known) == "ADD_PAYMENT" else "credit"
+        entry_type = (
+            "payment"
+            if _resolve_gave_intent(tokens, all_known) == "ADD_PAYMENT"
+            else "credit"
+        )
         unambiguous_type = True
     elif has_giver_customer:
         entry_type = "payment"
@@ -173,10 +236,10 @@ def _parse_single(
         unambiguous_type = True
     elif has_payment and not has_credit:
         entry_type = "payment"
-        unambiguous_type = True
+        unambiguous_type = not fuzzy_payment or bool(token_set & kw["payment_words"])
     elif (has_credit and not has_payment) or (has_giver_shop and has_credit):
         entry_type = "credit"
-        unambiguous_type = True
+        unambiguous_type = not used_only_udhar_mishearing
 
     # 7. Slot-filling mode when expecting="slot"
     if expecting == "slot":
@@ -225,6 +288,12 @@ def _parse_single(
         conf = 0.5
         if unambiguous_type:
             conf += 0.2
+        elif used_only_udhar_mishearing:
+            # Lower confidence when relying on the "उधर" mishearing
+            conf -= 0.1
+        elif fuzzy_credit or fuzzy_payment:
+            conf += 0.1
+
         if amount_match is not None and _is_adjacent_to(
             amount_match.start, amount_match.end, tokens, kw["currency_words"]
         ):
@@ -234,7 +303,6 @@ def _parse_single(
         if multiple_numbers:
             conf -= 0.1
 
-        # If a Tamil suffix was stripped from a token, ensure name is still clean
         if name and any(strip_tamil_case_suffix(t) != t for t in tokens):
             conf = min(conf, 1.0)
 

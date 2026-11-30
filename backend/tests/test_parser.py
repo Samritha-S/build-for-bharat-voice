@@ -60,6 +60,22 @@ PARSER_CASES: list[tuple[str, str, str, str, str | None, int | None, list[str]]]
     ("ta-IN", "கடைசி பதிவை நீக்கு", "command", "UNDO", None, None, []),
     ("ta-IN", "ஆம்", "confirm", "YES", None, None, []),
     ("ta-IN", "இல்லை", "confirm", "NO", None, None, []),
+
+    # --- Spoken type-word variants & fuzzy matches (Bug 1, 14 rows across en/hi/ta) ---
+    ("en-IN", "Ramesh 200 udhar", "command", "ADD_CREDIT", "Ramesh", 200, []),
+    ("en-IN", "Ramesh ko 200 udhari", "command", "ADD_CREDIT", "Ramesh", 200, []),
+    ("en-IN", "Sunita 300 udhaari", "command", "ADD_CREDIT", "Sunita", 300, []),
+    ("en-IN", "Ramesh 150 jamai", "command", "ADD_PAYMENT", "Ramesh", 150, []),
+    ("en-IN", "Ramesh ne 150 jamayi", "command", "ADD_PAYMENT", "Ramesh", 150, []),
+    ("en-IN", "Abdul 400 jamaa", "command", "ADD_PAYMENT", "Abdul", 400, []),
+    ("en-IN", "Meena 250 credt", "command", "ADD_CREDIT", "Meena", 250, []),
+    ("en-IN", "Karthik 300 recived", "command", "ADD_PAYMENT", "Karthik", 300, []),
+    ("hi-IN", "रमेश 200 उधर", "command", "ADD_CREDIT", "रमेश", 200, []),
+    ("hi-IN", "रमेश को 200 उधर", "command", "ADD_CREDIT", "रमेश", 200, []),
+    ("hi-IN", "सुनीता 150 जमाई", "command", "ADD_PAYMENT", "सुनीता", 150, []),
+    ("hi-IN", "सुनीता ने 150 जमाई", "command", "ADD_PAYMENT", "सुनीता", 150, []),
+    ("ta-IN", "ரமேஷ் 200 கடனா", "command", "ADD_CREDIT", "ரமேஷ்", 200, []),
+    ("ta-IN", "சுனிதா 300 கடன", "command", "ADD_CREDIT", "சுனிதா", 300, []),
 ]
 
 
@@ -104,3 +120,27 @@ def test_slot_filling_merges_pending() -> None:
     )
     assert res.intent == "FILL_SLOT"
     assert res.slots == {"type": "credit", "amount": 200, "name": "Ramesh"}
+
+
+def test_udhar_mishearing_requires_name_and_amount_and_lowers_confidence() -> None:
+    normal = parse_utterance("रमेश 200 उधार", language="hi-IN")
+    misheard = parse_utterance("रमेश 200 उधर", language="hi-IN")
+    assert misheard.intent == "ADD_CREDIT"
+    assert misheard.slots == {"type": "credit", "amount": 200, "name": "रमेश"}
+    assert misheard.confidence < normal.confidence
+
+    # Without both name and amount, "उधर" must not trigger ADD_CREDIT
+    no_amount = parse_utterance("रमेश उधर", language="hi-IN")
+    assert no_amount.intent == "UNKNOWN"
+    no_name = parse_utterance("200 उधर", language="hi-IN")
+    assert no_name.intent == "UNKNOWN"
+
+
+def test_fuzzy_type_word_requires_amount() -> None:
+    with_amount = parse_utterance("Ramesh 200 credt", language="en-IN")
+    assert with_amount.intent == "ADD_CREDIT"
+    assert with_amount.slots["name"] == "Ramesh"
+
+    # Without an amount, fuzzy type matching must not misfire
+    without_amount = parse_utterance("Ramesh credt", language="en-IN")
+    assert without_amount.intent == "UNKNOWN"

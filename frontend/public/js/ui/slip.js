@@ -1,17 +1,20 @@
 /**
- * Parchi (confirmation slip) and Answer display component (js/ui/slip.js).
+ * Parchi (confirmation slip), Clarifying slip, and Answer display component (js/ui/slip.js).
  *
- * Covers:
- * - Entry confirmation parchi with editable name/amount, Save/Cancel buttons,
- *   existing/new/near customer status, candidate buttons ("Did you mean ...?"),
- *   and large-amount warning (> ₹1,00,000).
- * - Clarifying prompt card when a slot (name, amount, type) is missing.
- * - Answer display for QUERY_BALANCE, QUERY_TODAY, and UNDO confirmation (task 3.7).
+ * Key guarantees:
+ * - Never rebuilds the slip DOM on state ticks (listening, interim text, retry hints, field edits);
+ *   only updates changed text and attributes in place so buttons never move while a finger is down.
+ * - Keeps the slip on screen across LISTENING and INTERPRETING whenever `parchi` or `pending` is active.
+ * - In CLARIFYING:
+ *   - missing "type": large Udhaar and Jama buttons next to Cancel.
+ *   - missing "amount": numeric keypad input + Done button + Cancel.
+ *   - missing "name": text input + Done button + Cancel.
+ *   - shows retry hint after silence/error/unknown, and example phrases after 2 failures.
  * - Strictly uses document.createElement and textContent (never innerHTML).
  */
 
 import { formatRupees } from "../format.js";
-import { t } from "../i18n.js";
+import { getLanguage, t } from "../i18n.js";
 import {
   STATES,
   beginParchiInlineEdit,
@@ -20,6 +23,7 @@ import {
   openCustomerLedger,
   selectBalanceCandidate,
   selectParchiCandidate,
+  submitClarifyingSlot,
   subscribe,
   updateParchiFields,
 } from "../state.js";
@@ -31,34 +35,33 @@ function formatCandidateButtonLabel(cand) {
   return cand.display_name;
 }
 
-function buildUndoParchiDom(parchi, isSaving) {
+function createUndoParchiView() {
   const box = document.createElement("article");
   box.className = "parchi";
 
   const heading = document.createElement("p");
   heading.className = "parchi-status-note";
-  heading.textContent = t("undo_heading");
   box.appendChild(heading);
 
   const nameEl = document.createElement("p");
   nameEl.className = "parchi-name";
-  nameEl.textContent = parchi.name;
   box.appendChild(nameEl);
 
   const amountRow = document.createElement("div");
   amountRow.className = "parchi-amount-row";
-  amountRow.dataset.type = parchi.type;
 
   const amountEl = document.createElement("span");
   amountEl.className = "parchi-amount";
-  amountEl.textContent = formatRupees(parchi.amount);
 
   const typeEl = document.createElement("span");
   typeEl.className = "parchi-type-label";
-  typeEl.textContent = t(parchi.type === "payment" ? "jama" : "udhaar");
 
   amountRow.append(amountEl, typeEl);
   box.appendChild(amountRow);
+
+  const retryEl = document.createElement("p");
+  retryEl.className = "parchi-retry-hint is-hidden";
+  box.appendChild(retryEl);
 
   const actions = document.createElement("div");
   actions.className = "parchi-actions";
@@ -66,8 +69,6 @@ function buildUndoParchiDom(parchi, isSaving) {
   const saveBtn = document.createElement("button");
   saveBtn.type = "button";
   saveBtn.className = "btn-save";
-  saveBtn.disabled = isSaving;
-  saveBtn.textContent = t("save");
   saveBtn.addEventListener("click", () => {
     confirmCurrentParchi({ byVoice: false });
   });
@@ -75,58 +76,103 @@ function buildUndoParchiDom(parchi, isSaving) {
   const cancelBtn = document.createElement("button");
   cancelBtn.type = "button";
   cancelBtn.className = "btn-cancel";
-  cancelBtn.disabled = isSaving;
-  cancelBtn.textContent = t("cancel");
   cancelBtn.addEventListener("click", () => {
     cancelCurrentParchi();
   });
 
   actions.append(saveBtn, cancelBtn);
   box.appendChild(actions);
-  return box;
+
+  return {
+    dom: box,
+    update(st) {
+      const parchi = st.parchi;
+      if (!parchi) {
+        return;
+      }
+      const isBusy = st.phase === STATES.SAVING || st.phase === STATES.INTERPRETING;
+      heading.textContent = t("undo_heading");
+      nameEl.textContent = parchi.name;
+      amountRow.dataset.type = parchi.type;
+      amountEl.textContent = formatRupees(parchi.amount);
+      typeEl.textContent = t(parchi.type === "payment" ? "jama" : "udhaar");
+
+      if (parchi.retryHint) {
+        retryEl.textContent = parchi.retryHint;
+        retryEl.classList.remove("is-hidden");
+      } else {
+        retryEl.textContent = "";
+        retryEl.classList.add("is-hidden");
+      }
+
+      saveBtn.textContent = t("save");
+      saveBtn.disabled = isBusy;
+      cancelBtn.textContent = t("cancel");
+      cancelBtn.disabled = isBusy;
+    },
+  };
 }
 
-function buildEntryParchiDom(parchi, isSaving) {
+function createEntryParchiView(initialParchi) {
   const box = document.createElement("article");
   box.className = "parchi";
 
   let activeNameInput = null;
   let activeAmountInput = null;
+  let latestParchi = initialParchi;
+
+  const header = document.createElement("div");
+  header.className = "parchi-header";
+
+  const nameBtn = document.createElement("button");
+  nameBtn.type = "button";
+  nameBtn.className = "parchi-name-btn parchi-name";
+
+  const restoreNameBtn = (inputEl) => {
+    if (inputEl.parentNode === header) {
+      inputEl.replaceWith(nameBtn);
+    }
+    activeNameInput = null;
+  };
+
+  const restoreAmountBtn = (inputEl) => {
+    if (inputEl.parentNode === amountRow) {
+      inputEl.replaceWith(amountBtn);
+    }
+    activeAmountInput = null;
+  };
 
   const flushInlineInputs = ({ silent = false } = {}) => {
     let ok = true;
     if (activeNameInput) {
-      ok = updateParchiFields({ name: activeNameInput.value }, { silent }) && ok;
-      activeNameInput = null;
+      const inputEl = activeNameInput;
+      const val = inputEl.value;
+      restoreNameBtn(inputEl);
+      ok = updateParchiFields({ name: val }, { silent }) && ok;
     }
     if (activeAmountInput) {
-      const val = Number.parseInt(activeAmountInput.value, 10);
+      const inputEl = activeAmountInput;
+      const val = Number.parseInt(inputEl.value, 10);
+      restoreAmountBtn(inputEl);
       ok =
         updateParchiFields(
           { amount: Number.isNaN(val) ? 0 : val },
           { silent }
         ) && ok;
-      activeAmountInput = null;
     }
     return ok;
   };
 
-  const header = document.createElement("div");
-  header.className = "parchi-header";
-
-  // Editable customer name
-  const nameBtn = document.createElement("button");
-  nameBtn.type = "button";
-  nameBtn.className = "parchi-name-btn parchi-name";
-  nameBtn.disabled = isSaving;
-  nameBtn.textContent = parchi.name;
   nameBtn.addEventListener("click", () => {
+    if (activeNameInput) {
+      return;
+    }
     beginParchiInlineEdit();
     const input = document.createElement("input");
     input.type = "text";
     input.className = "inline-edit-input";
     input.maxLength = 60;
-    input.value = parchi.name;
+    input.value = latestParchi.name;
     input.setAttribute("aria-label", t("edit_name_label"));
     activeNameInput = input;
 
@@ -145,7 +191,7 @@ function buildEntryParchiDom(parchi, isSaving) {
         input.blur();
       } else if (e.key === "Escape") {
         e.preventDefault();
-        activeNameInput = null;
+        restoreNameBtn(input);
         updateParchiFields({});
       }
     });
@@ -155,25 +201,17 @@ function buildEntryParchiDom(parchi, isSaving) {
   });
   header.appendChild(nameBtn);
 
-  // Customer status note: Existing, New, or Did you mean X?
   const statusNote = document.createElement("p");
   statusNote.className = "parchi-status-note";
-  const cStatus = parchi.customer?.status || "new";
+  header.appendChild(statusNote);
 
-  if (cStatus === "existing" && !parchi.needsCandidateChoice) {
-    statusNote.textContent = t("existing_customer");
-    header.appendChild(statusNote);
-  } else if (cStatus === "near" && parchi.customer?.candidates?.length) {
-    const candidateNames = parchi.customer.candidates
-      .map((c) => c.display_name)
-      .join(" / ");
-    statusNote.textContent = t("did_you_mean", { name: candidateNames });
-    header.appendChild(statusNote);
+  const candList = document.createElement("div");
+  candList.className = "candidate-list is-hidden";
+  header.appendChild(candList);
 
-    const candList = document.createElement("div");
-    candList.className = "candidate-list";
-
-    parchi.customer.candidates.forEach((cand) => {
+  // Build candidate buttons once for this parchi so they never re-render under a tap
+  if (initialParchi.customer?.candidates?.length) {
+    initialParchi.customer.candidates.forEach((cand) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "candidate-btn";
@@ -187,39 +225,33 @@ function buildEntryParchiDom(parchi, isSaving) {
     const keepNewBtn = document.createElement("button");
     keepNewBtn.type = "button";
     keepNewBtn.className = "candidate-btn";
-    keepNewBtn.textContent = t("keep_as_new", {
-      name: parchi.spokenName || parchi.name,
-    });
+    keepNewBtn.dataset.role = "keep-new";
     keepNewBtn.addEventListener("click", () => {
       selectParchiCandidate(null);
     });
     candList.appendChild(keepNewBtn);
-    header.appendChild(candList);
-  } else {
-    statusNote.textContent = t("new_customer");
-    header.appendChild(statusNote);
   }
 
   box.appendChild(header);
 
-  // Editable amount and tappable type row
   const amountRow = document.createElement("div");
   amountRow.className = "parchi-amount-row";
-  amountRow.dataset.type = parchi.type;
 
   const amountBtn = document.createElement("button");
   amountBtn.type = "button";
   amountBtn.className = "parchi-amount-btn parchi-amount";
-  amountBtn.disabled = isSaving;
-  amountBtn.textContent = formatRupees(parchi.amount);
   amountBtn.addEventListener("click", () => {
+    if (activeAmountInput) {
+      return;
+    }
     beginParchiInlineEdit();
     const input = document.createElement("input");
     input.type = "number";
+    input.inputMode = "numeric";
     input.min = "1";
     input.max = "10000000";
     input.className = "inline-edit-input";
-    input.value = String(parchi.amount);
+    input.value = String(latestParchi.amount);
     input.setAttribute("aria-label", t("edit_amount_label"));
     activeAmountInput = input;
 
@@ -238,7 +270,7 @@ function buildEntryParchiDom(parchi, isSaving) {
         input.blur();
       } else if (e.key === "Escape") {
         e.preventDefault();
-        activeAmountInput = null;
+        restoreAmountBtn(input);
         updateParchiFields({});
       }
     });
@@ -250,41 +282,34 @@ function buildEntryParchiDom(parchi, isSaving) {
   const typeBtn = document.createElement("button");
   typeBtn.type = "button";
   typeBtn.className = "parchi-type-btn parchi-type-label";
-  typeBtn.disabled = isSaving;
-  typeBtn.textContent = t(parchi.type === "payment" ? "jama" : "udhaar");
   typeBtn.addEventListener("click", () => {
     beginParchiInlineEdit();
-    const nextType = parchi.type === "payment" ? "credit" : "payment";
+    const nextType = latestParchi.type === "payment" ? "credit" : "payment";
     updateParchiFields({ type: nextType });
   });
 
   amountRow.append(amountBtn, typeBtn);
   box.appendChild(amountRow);
 
-  // Large amount warning above ₹1,00,000 (R3.5)
-  if (parchi.requiresButtonConfirm) {
-    const warnEl = document.createElement("p");
-    warnEl.className = "parchi-warning";
-    warnEl.textContent = t("large_amount_warning");
-    box.appendChild(warnEl);
-  } else if (parchi.confidence < 0.6) {
-    const lowConfEl = document.createElement("p");
-    lowConfEl.className = "parchi-status-note";
-    lowConfEl.textContent = t("low_confidence_note");
-    box.appendChild(lowConfEl);
-  }
+  const warnEl = document.createElement("p");
+  warnEl.className = "parchi-warning is-hidden";
+  box.appendChild(warnEl);
 
-  // Save and Cancel buttons
+  const lowConfEl = document.createElement("p");
+  lowConfEl.className = "parchi-status-note is-hidden";
+  box.appendChild(lowConfEl);
+
+  const retryEl = document.createElement("p");
+  retryEl.className = "parchi-retry-hint is-hidden";
+  box.appendChild(retryEl);
+
   const actions = document.createElement("div");
   actions.className = "parchi-actions";
 
   const saveBtn = document.createElement("button");
   saveBtn.type = "button";
   saveBtn.className = "btn-save";
-  saveBtn.disabled = isSaving;
-  saveBtn.textContent = t("save");
   saveBtn.addEventListener("mousedown", (e) => {
-    // Prevent input blur from tearing down the DOM before click fires
     if (activeNameInput || activeAmountInput) {
       e.preventDefault();
     }
@@ -300,8 +325,6 @@ function buildEntryParchiDom(parchi, isSaving) {
   const cancelBtn = document.createElement("button");
   cancelBtn.type = "button";
   cancelBtn.className = "btn-cancel";
-  cancelBtn.disabled = isSaving;
-  cancelBtn.textContent = t("cancel");
   cancelBtn.addEventListener("mousedown", (e) => {
     if (activeNameInput || activeAmountInput) {
       e.preventDefault();
@@ -316,28 +339,276 @@ function buildEntryParchiDom(parchi, isSaving) {
   actions.append(saveBtn, cancelBtn);
   box.appendChild(actions);
 
-  return box;
+  return {
+    dom: box,
+    update(st) {
+      const parchi = st.parchi;
+      if (!parchi) {
+        return;
+      }
+      latestParchi = parchi;
+      const isBusy = st.phase === STATES.SAVING || st.phase === STATES.INTERPRETING;
+
+      nameBtn.textContent = parchi.name;
+      nameBtn.disabled = isBusy;
+
+      const cStatus = parchi.customer?.status || "new";
+      if (cStatus === "existing" && !parchi.needsCandidateChoice) {
+        statusNote.textContent = t("existing_customer");
+        candList.classList.add("is-hidden");
+      } else if (cStatus === "near" && parchi.customer?.candidates?.length) {
+        const candidateNames = parchi.customer.candidates
+          .map((c) => c.display_name)
+          .join(" / ");
+        statusNote.textContent = t("did_you_mean", { name: candidateNames });
+        const keepNewBtn = candList.querySelector('[data-role="keep-new"]');
+        if (keepNewBtn) {
+          keepNewBtn.textContent = t("keep_as_new", {
+            name: parchi.spokenName || parchi.name,
+          });
+        }
+        candList.classList.remove("is-hidden");
+      } else {
+        statusNote.textContent = t("new_customer");
+        candList.classList.add("is-hidden");
+      }
+
+      amountRow.dataset.type = parchi.type;
+      amountBtn.textContent = formatRupees(parchi.amount);
+      amountBtn.disabled = isBusy;
+      typeBtn.textContent = t(parchi.type === "payment" ? "jama" : "udhaar");
+      typeBtn.disabled = isBusy;
+
+      if (parchi.requiresButtonConfirm) {
+        warnEl.textContent = t("large_amount_warning");
+        warnEl.classList.remove("is-hidden");
+        lowConfEl.classList.add("is-hidden");
+      } else {
+        warnEl.classList.add("is-hidden");
+        if (parchi.confidence < 0.6) {
+          lowConfEl.textContent = t("low_confidence_note");
+          lowConfEl.classList.remove("is-hidden");
+        } else {
+          lowConfEl.classList.add("is-hidden");
+        }
+      }
+
+      if (parchi.retryHint) {
+        retryEl.textContent = parchi.retryHint;
+        retryEl.classList.remove("is-hidden");
+      } else {
+        retryEl.textContent = "";
+        retryEl.classList.add("is-hidden");
+      }
+
+      saveBtn.textContent = t("save");
+      saveBtn.disabled = isBusy;
+      cancelBtn.textContent = t("cancel");
+      cancelBtn.disabled = isBusy;
+    },
+  };
 }
 
-function buildAnswerDom(answer) {
+function createClarifyingView(missingSlot) {
+  const box = document.createElement("article");
+  box.className = "parchi";
+
+  const contextEl = document.createElement("p");
+  contextEl.className = "parchi-status-note is-hidden";
+  box.appendChild(contextEl);
+
+  const promptEl = document.createElement("p");
+  promptEl.className = "parchi-name";
+  box.appendChild(promptEl);
+
+  const controlsBox = document.createElement("div");
+  controlsBox.className = "clarify-controls";
+  box.appendChild(controlsBox);
+
+  let udhaarBtn = null;
+  let jamaBtn = null;
+  let slotInput = null;
+  let doneBtn = null;
+
+  if (missingSlot === "type") {
+    const typeRow = document.createElement("div");
+    typeRow.className = "parchi-actions";
+
+    udhaarBtn = document.createElement("button");
+    udhaarBtn.type = "button";
+    udhaarBtn.className = "btn-type-udhaar";
+    udhaarBtn.addEventListener("click", () => {
+      submitClarifyingSlot({ type: "credit" });
+    });
+
+    jamaBtn = document.createElement("button");
+    jamaBtn.type = "button";
+    jamaBtn.className = "btn-type-jama";
+    jamaBtn.addEventListener("click", () => {
+      submitClarifyingSlot({ type: "payment" });
+    });
+
+    typeRow.append(udhaarBtn, jamaBtn);
+    controlsBox.appendChild(typeRow);
+  } else if (missingSlot === "amount") {
+    const form = document.createElement("form");
+    form.className = "clarify-input-row";
+    form.noValidate = true;
+
+    slotInput = document.createElement("input");
+    slotInput.type = "number";
+    slotInput.inputMode = "numeric";
+    slotInput.pattern = "[0-9]*";
+    slotInput.min = "1";
+    slotInput.max = "10000000";
+    slotInput.className = "inline-edit-input";
+
+    doneBtn = document.createElement("button");
+    doneBtn.type = "submit";
+    doneBtn.className = "btn-save";
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = Number.parseInt(slotInput.value, 10);
+      submitClarifyingSlot({ amount: Number.isNaN(val) ? 0 : val });
+    });
+
+    form.append(slotInput, doneBtn);
+    controlsBox.appendChild(form);
+  } else {
+    // missingSlot === "name"
+    const form = document.createElement("form");
+    form.className = "clarify-input-row";
+    form.noValidate = true;
+
+    slotInput = document.createElement("input");
+    slotInput.type = "text";
+    slotInput.maxLength = 60;
+    slotInput.className = "inline-edit-input";
+
+    doneBtn = document.createElement("button");
+    doneBtn.type = "submit";
+    doneBtn.className = "btn-save";
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      submitClarifyingSlot({ name: slotInput.value });
+    });
+
+    form.append(slotInput, doneBtn);
+    controlsBox.appendChild(form);
+  }
+
+  const retryEl = document.createElement("p");
+  retryEl.className = "parchi-retry-hint is-hidden";
+  box.appendChild(retryEl);
+
+  const examplesBox = document.createElement("div");
+  examplesBox.className = "clarify-examples is-hidden";
+  const exHeading = document.createElement("p");
+  exHeading.className = "try-heading";
+  const ex1 = document.createElement("p");
+  const ex2 = document.createElement("p");
+  const ex3 = document.createElement("p");
+  examplesBox.append(exHeading, ex1, ex2, ex3);
+  box.appendChild(examplesBox);
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "btn-cancel";
+  cancelBtn.addEventListener("click", () => {
+    cancelCurrentParchi();
+  });
+  box.appendChild(cancelBtn);
+
+  return {
+    dom: box,
+    update(st) {
+      const pending = st.pending;
+      if (!pending) {
+        return;
+      }
+      const isBusy = st.phase === STATES.INTERPRETING;
+
+      // Show partial known slots (e.g. "Ramesh · ₹200")
+      const parts = [];
+      if (pending.name) {
+        parts.push(pending.name);
+      }
+      if (pending.amount) {
+        parts.push(formatRupees(pending.amount));
+      }
+      if (pending.type) {
+        parts.push(t(pending.type === "payment" ? "jama" : "udhaar"));
+      }
+      if (parts.length > 0) {
+        contextEl.textContent = parts.join(" · ");
+        contextEl.classList.remove("is-hidden");
+      } else {
+        contextEl.textContent = "";
+        contextEl.classList.add("is-hidden");
+      }
+
+      promptEl.textContent = pending.promptText || t("ask_type");
+
+      if (udhaarBtn && jamaBtn) {
+        udhaarBtn.textContent = t("udhaar");
+        udhaarBtn.disabled = isBusy;
+        jamaBtn.textContent = t("jama");
+        jamaBtn.disabled = isBusy;
+      }
+      if (slotInput && doneBtn) {
+        slotInput.setAttribute(
+          "aria-label",
+          missingSlot === "amount" ? t("edit_amount_label") : t("edit_name_label")
+        );
+        doneBtn.textContent = t("done");
+        doneBtn.disabled = isBusy;
+      }
+
+      if (pending.retryHint) {
+        retryEl.textContent = pending.retryHint;
+        retryEl.classList.remove("is-hidden");
+      } else {
+        retryEl.textContent = "";
+        retryEl.classList.add("is-hidden");
+      }
+
+      if ((pending.failCount || 0) >= 2) {
+        exHeading.textContent = t("try_saying");
+        ex1.textContent = t("example_1");
+        ex2.textContent = t("example_2");
+        ex3.textContent = t("example_3");
+        examplesBox.classList.remove("is-hidden");
+      } else {
+        examplesBox.classList.add("is-hidden");
+      }
+
+      cancelBtn.textContent = t("cancel");
+      cancelBtn.disabled = isBusy;
+    },
+  };
+}
+
+function createAnswerView(initialAnswer) {
   const box = document.createElement("article");
   box.className = "answer-slip";
 
-  if (answer.kind === "balance") {
+  if (initialAnswer.kind === "balance") {
     const nameEl = document.createElement("p");
     nameEl.className = "answer-name";
-    nameEl.textContent = answer.displayName;
+    nameEl.textContent = initialAnswer.displayName;
     box.appendChild(nameEl);
 
-    if (answer.found) {
+    if (initialAnswer.found) {
       const figEl = document.createElement("p");
       figEl.className = "answer-figure";
-      if (answer.balance > 0) {
+      if (initialAnswer.balance > 0) {
         figEl.dataset.kind = "udhaar";
-        figEl.textContent = formatRupees(answer.balance);
-      } else if (answer.balance < 0) {
+        figEl.textContent = formatRupees(initialAnswer.balance);
+      } else if (initialAnswer.balance < 0) {
         figEl.dataset.kind = "jama";
-        figEl.textContent = formatRupees(Math.abs(answer.balance));
+        figEl.textContent = formatRupees(Math.abs(initialAnswer.balance));
       } else {
         figEl.dataset.kind = "clear";
         figEl.textContent = t("clear_word");
@@ -346,29 +617,29 @@ function buildAnswerDom(answer) {
 
       const spokenEl = document.createElement("p");
       spokenEl.className = "parchi-status-note";
-      spokenEl.textContent = answer.spoken;
+      spokenEl.textContent = initialAnswer.spoken;
       box.appendChild(spokenEl);
 
       const openLink = document.createElement("button");
       openLink.type = "button";
       openLink.className = "answer-link-btn";
       openLink.textContent = t("open_customer_ledger", {
-        name: answer.displayName,
+        name: initialAnswer.displayName,
       });
       openLink.addEventListener("click", () => {
-        openCustomerLedger(answer.customerId);
+        openCustomerLedger(initialAnswer.customerId);
       });
       box.appendChild(openLink);
     } else {
       const promptEl = document.createElement("p");
       promptEl.className = "parchi-status-note";
-      promptEl.textContent = answer.spoken;
+      promptEl.textContent = initialAnswer.spoken;
       box.appendChild(promptEl);
 
-      if (answer.candidates && answer.candidates.length > 0) {
+      if (initialAnswer.candidates && initialAnswer.candidates.length > 0) {
         const candList = document.createElement("div");
         candList.className = "candidate-list";
-        answer.candidates.forEach((cand) => {
+        initialAnswer.candidates.forEach((cand) => {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "candidate-btn";
@@ -381,10 +652,7 @@ function buildAnswerDom(answer) {
         box.appendChild(candList);
       }
     }
-    return box;
-  }
-
-  if (answer.kind === "today") {
+  } else if (initialAnswer.kind === "today") {
     const heading = document.createElement("p");
     heading.className = "answer-name";
     heading.textContent = t("today_heading");
@@ -399,7 +667,7 @@ function buildAnswerDom(answer) {
     givenLabel.textContent = t("today_given");
     const givenVal = document.createElement("p");
     givenVal.className = "answer-stat-val";
-    givenVal.textContent = formatRupees(answer.creditTotal);
+    givenVal.textContent = formatRupees(initialAnswer.creditTotal);
     givenCol.append(givenLabel, givenVal);
 
     const recCol = document.createElement("div");
@@ -408,7 +676,7 @@ function buildAnswerDom(answer) {
     recLabel.textContent = t("today_received");
     const recVal = document.createElement("p");
     recVal.className = "answer-stat-val";
-    recVal.textContent = formatRupees(answer.paymentTotal);
+    recVal.textContent = formatRupees(initialAnswer.paymentTotal);
     recCol.append(recLabel, recVal);
 
     grid.append(givenCol, recCol);
@@ -416,38 +684,36 @@ function buildAnswerDom(answer) {
 
     const countEl = document.createElement("p");
     countEl.className = "parchi-status-note";
-    countEl.textContent = t("today_entries", { entries: answer.entries });
+    countEl.textContent = t("today_entries", { entries: initialAnswer.entries });
     box.appendChild(countEl);
-    return box;
+  } else {
+    const msgEl = document.createElement("p");
+    msgEl.className = "answer-name";
+    msgEl.textContent = initialAnswer.spoken || "";
+    box.appendChild(msgEl);
   }
 
-  // undo_empty or undo_done
-  const msgEl = document.createElement("p");
-  msgEl.className = "answer-name";
-  msgEl.textContent = answer.spoken || "";
-  box.appendChild(msgEl);
-  return box;
+  return {
+    dom: box,
+    update() {},
+  };
 }
 
-function buildClarifyingDom(statusMessage) {
-  const box = document.createElement("article");
-  box.className = "parchi";
-
-  const promptEl = document.createElement("p");
-  promptEl.className = "parchi-name";
-  promptEl.textContent = statusMessage;
-  box.appendChild(promptEl);
-
-  const cancelBtn = document.createElement("button");
-  cancelBtn.type = "button";
-  cancelBtn.className = "btn-cancel";
-  cancelBtn.textContent = t("cancel");
-  cancelBtn.addEventListener("click", () => {
-    cancelCurrentParchi();
-  });
-  box.appendChild(cancelBtn);
-
-  return box;
+function computeViewKey(st) {
+  const lang = getLanguage();
+  // Keep parchi mounted whenever st.parchi exists (CONFIRMING, LISTENING, INTERPRETING, SAVING)
+  if (st.parchi) {
+    return `parchi:${st.parchi.client_request_id}:${st.parchi.kind}`;
+  }
+  // Keep clarifying slip mounted whenever st.pending exists (CLARIFYING, LISTENING, INTERPRETING)
+  if (st.pending) {
+    const firstMissing = st.pending.missing?.[0] || "type";
+    return `clarify:${st.pending.id}:${firstMissing}`;
+  }
+  if (st.phase === STATES.ANSWERING && st.answer) {
+    return `answer:${st.answer.kind}:${st.answer.customerId ?? st.answer.displayName ?? ""}:${st.answer.found}:${lang}`;
+  }
+  return "empty";
 }
 
 export function initSlip() {
@@ -456,26 +722,37 @@ export function initSlip() {
     return;
   }
 
+  let activeKey = "empty";
+  let activeView = null;
+
   subscribe((st) => {
-    slot.replaceChildren();
+    const nextKey = computeViewKey(st);
 
-    const isSaving = st.phase === STATES.SAVING;
-    if ((st.phase === STATES.CONFIRMING || isSaving) && st.parchi) {
-      const dom =
-        st.parchi.kind === "undo"
-          ? buildUndoParchiDom(st.parchi, isSaving)
-          : buildEntryParchiDom(st.parchi, isSaving);
-      slot.appendChild(dom);
-      return;
+    if (nextKey !== activeKey) {
+      activeKey = nextKey;
+      if (nextKey === "empty") {
+        slot.replaceChildren();
+        activeView = null;
+        return;
+      }
+
+      if (st.parchi) {
+        activeView =
+          st.parchi.kind === "undo"
+            ? createUndoParchiView()
+            : createEntryParchiView(st.parchi);
+      } else if (st.pending) {
+        const firstMissing = st.pending.missing?.[0] || "type";
+        activeView = createClarifyingView(firstMissing);
+      } else if (st.answer) {
+        activeView = createAnswerView(st.answer);
+      }
+
+      if (activeView) {
+        slot.replaceChildren(activeView.dom);
+      }
     }
 
-    if (st.phase === STATES.CLARIFYING) {
-      slot.appendChild(buildClarifyingDom(st.statusMessage));
-      return;
-    }
-
-    if (st.phase === STATES.ANSWERING && st.answer) {
-      slot.appendChild(buildAnswerDom(st.answer));
-    }
+    activeView?.update(st);
   });
 }
