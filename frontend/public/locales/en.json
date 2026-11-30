@@ -18,6 +18,7 @@
   "balance_advance": "You owe {name} {amount} rupees.",
   "account_clear": "{name}'s account is clear.",
   "customer_not_found": "No account found for {name}.",
+  "which_customer": "Which {name}?",
   "open_customer_ledger": "Open {name}'s ledger",
   "today_heading": "Today's total",
   "today_given": "Udhaar given",

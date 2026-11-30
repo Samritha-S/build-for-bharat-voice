@@ -18,11 +18,18 @@ import {
   cancelCurrentParchi,
   confirmCurrentParchi,
   openCustomerLedger,
-  processTranscript,
+  selectBalanceCandidate,
   selectParchiCandidate,
   subscribe,
   updateParchiFields,
 } from "../state.js";
+
+function formatCandidateButtonLabel(cand) {
+  if (typeof cand.balance === "number") {
+    return `${cand.display_name}, ${formatRupees(cand.balance)}`;
+  }
+  return cand.display_name;
+}
 
 function buildUndoParchiDom(parchi, isSaving) {
   const box = document.createElement("article");
@@ -170,7 +177,7 @@ function buildEntryParchiDom(parchi, isSaving) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "candidate-btn";
-      btn.textContent = cand.display_name;
+      btn.textContent = formatCandidateButtonLabel(cand);
       btn.addEventListener("click", () => {
         selectParchiCandidate(cand);
       });
@@ -353,28 +360,21 @@ function buildAnswerDom(answer) {
       });
       box.appendChild(openLink);
     } else {
-      const notFoundEl = document.createElement("p");
-      notFoundEl.className = "parchi-status-note";
-      notFoundEl.textContent = answer.spoken;
-      box.appendChild(notFoundEl);
+      const promptEl = document.createElement("p");
+      promptEl.className = "parchi-status-note";
+      promptEl.textContent = answer.spoken;
+      box.appendChild(promptEl);
 
       if (answer.candidates && answer.candidates.length > 0) {
-        const promptEl = document.createElement("p");
-        promptEl.className = "parchi-status-note";
-        promptEl.textContent = t("did_you_mean", {
-          name: answer.candidates.map((c) => c.display_name).join(" / "),
-        });
-        box.appendChild(promptEl);
-
         const candList = document.createElement("div");
         candList.className = "candidate-list";
         answer.candidates.forEach((cand) => {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "candidate-btn";
-          btn.textContent = cand.display_name;
+          btn.textContent = formatCandidateButtonLabel(cand);
           btn.addEventListener("click", () => {
-            processTranscript(`${cand.display_name} baaki`, []);
+            selectBalanceCandidate(cand);
           });
           candList.appendChild(btn);
         });

@@ -84,6 +84,44 @@ def test_idempotent_insert_and_running_balance(temp_db: str) -> None:
         assert match.customer_id == cust1["id"]
 
 
+def test_new_customer_entry_reuses_existing_phonetic_key(temp_db: str) -> None:
+    """When customer_id is None but an existing customer has the same phonetic key,
+    do not create a duplicate customer; attach the entry and store the new alias.
+    """
+    with get_db(temp_db) as conn:
+        _, cust1, _ = create_entry(
+            conn,
+            customer_id=None,
+            customer_name="Ramesh",
+            entry_type="credit",
+            amount=300,
+            language="en-IN",
+            client_request_id="dedup-1",
+        )
+
+        # Save with customer_id=None and Devanagari "रमेश" (same phonetic key RMS)
+        _, cust2, _ = create_entry(
+            conn,
+            customer_id=None,
+            customer_name="रमेश",
+            entry_type="credit",
+            amount=200,
+            language="hi-IN",
+            client_request_id="dedup-2",
+        )
+        assert cust2["id"] == cust1["id"]
+        assert cust2["display_name"] == "Ramesh"
+        assert cust2["balance"] == 500
+
+        listing = list_customers_with_balances(conn)
+        assert len(listing["customers"]) == 1
+
+        # Spoken query for "रमेश" still resolves to the single existing customer
+        match = match_spoken_customer(conn, "रमेश")
+        assert match.status == "existing"
+        assert match.customer_id == cust1["id"]
+
+
 def test_void_entry_and_negative_balance(temp_db: str) -> None:
     with get_db(temp_db) as conn:
         entry_c, cust, _ = create_entry(

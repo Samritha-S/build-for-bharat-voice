@@ -18,6 +18,7 @@
   "balance_advance": "{name}-க்கு {amount} ரூபாய் தர வேண்டும்.",
   "account_clear": "{name} கணக்கு தீர்ந்தது.",
   "customer_not_found": "{name} கணக்கு கிடைக்கவில்லை.",
+  "which_customer": "எந்த {name}?",
   "open_customer_ledger": "{name} கணக்கைத் திற",
   "today_heading": "இன்றைய மொத்தம்",
   "today_given": "கொடுத்த கடன்",

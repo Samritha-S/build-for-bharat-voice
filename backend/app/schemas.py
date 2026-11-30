@@ -43,6 +43,7 @@ class CustomerCandidateOut(BaseModel):
 
     id: int
     display_name: str
+    balance: int = 0
 
 
 class CustomerMatchOut(BaseModel):

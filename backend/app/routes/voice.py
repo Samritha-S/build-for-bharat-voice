@@ -56,14 +56,20 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
     with get_db() as conn:
         match = match_spoken_customer(conn, name_str)
 
+        candidates_out = [
+            CustomerCandidateOut(
+                id=c.customer_id,
+                display_name=c.display_name,
+                balance=get_customer_balance(conn, c.customer_id),
+            )
+            for c in match.candidates
+        ]
+
         customer_out = CustomerMatchOut(
             status=match.status,  # type: ignore[arg-type]
             id=match.customer_id,
             display_name=match.display_name or (name_str if match.status == "new" else None),
-            candidates=[
-                CustomerCandidateOut(id=c.customer_id, display_name=c.display_name)
-                for c in match.candidates
-            ],
+            candidates=candidates_out,
         )
 
         result: dict[str, Any] | None = None
@@ -74,6 +80,10 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
                     "display_name": match.display_name,
                     "balance": get_customer_balance(conn, match.customer_id),
                     "last_entry_at": get_customer_last_entry_at(conn, match.customer_id),
+                }
+            elif candidates_out:
+                result = {
+                    "candidates": [c.model_dump() for c in candidates_out],
                 }
         elif parsed.intent == "QUERY_TODAY":
             result = get_today_summary(conn)

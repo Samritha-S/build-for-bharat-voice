@@ -105,7 +105,7 @@ def test_voice_interpret_existing_near_queries_and_undo(client: TestClient) -> N
     assert body["customer"]["status"] == "existing"
     assert body["customer"]["display_name"] == "Ramesh"
 
-    # 2. Near match: Rakesh vs Ramesh -> status == 'near'
+    # 2. Near match: Rakesh vs Ramesh -> status == 'near', candidate includes balance
     r_near = client.post(
         "/api/voice/interpret",
         json={
@@ -118,7 +118,12 @@ def test_voice_interpret_existing_near_queries_and_undo(client: TestClient) -> N
     near_body = r_near.json()
     assert near_body["intent"] == "ADD_PAYMENT"
     assert near_body["customer"]["status"] == "near"
-    assert any(c["display_name"] == "Ramesh" for c in near_body["customer"]["candidates"])
+    ramesh_cand = next(
+        (c for c in near_body["customer"]["candidates"] if c["display_name"] == "Ramesh"),
+        None,
+    )
+    assert ramesh_cand is not None
+    assert ramesh_cand["balance"] == 450
 
     # 3. Balance query returns inline result
     r_bal = client.post(
@@ -208,3 +213,55 @@ def test_validation_and_not_found_error_shapes(client: TestClient) -> None:
     r_missing_entry = client.post("/api/entries/9999/void")
     assert r_missing_entry.status_code == 404
     assert r_missing_entry.json()["error"]["code"] == "entry_not_found"
+
+
+def test_query_balance_multiple_exact_key_matches_returns_candidates_with_balances(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If two customers in the DB share the same phonetic key, QUERY_BALANCE returns
+    both candidates with their current balances in result.candidates.
+    """
+    from app.db import get_db
+    from app.services.customers import create_customer
+    from app.services.ledger import create_entry
+
+    with get_db() as conn:
+        c1 = create_customer(conn, "Ramesh")
+        c2 = create_customer(conn, "Ramesha")  # Also phonetic key RMS
+        create_entry(
+            conn,
+            customer_id=c1["id"],
+            customer_name="Ramesh",
+            entry_type="credit",
+            amount=300,
+            language="en-IN",
+        )
+        create_entry(
+            conn,
+            customer_id=c2["id"],
+            customer_name="Ramesha",
+            entry_type="credit",
+            amount=750,
+            language="en-IN",
+        )
+
+    resp = client.post(
+        "/api/voice/interpret",
+        json={
+            "text": "how much does Ramesh owe",
+            "language": "en-IN",
+            "expecting": "command",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["intent"] == "QUERY_BALANCE"
+    assert body["customer"]["status"] == "near"
+    assert body["result"] is not None
+    cands = body["result"]["candidates"]
+    assert len(cands) == 2
+    assert {c["display_name"]: c["balance"] for c in cands} == {
+        "Ramesh": 300,
+        "Ramesha": 750,
+    }

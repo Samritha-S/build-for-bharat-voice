@@ -18,6 +18,7 @@
   "balance_advance": "{name} के {amount} रुपये जमा हैं।",
   "account_clear": "{name} का हिसाब साफ़ है।",
   "customer_not_found": "{name} का खाता नहीं मिला।",
+  "which_customer": "कौन सा {name}?",
   "open_customer_ledger": "{name} का खाता खोलें",
   "today_heading": "आज का कुल",
   "today_given": "उधार दिया",

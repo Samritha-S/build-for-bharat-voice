@@ -5,7 +5,13 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from app.services.customers import add_alias, create_customer, get_customer, utc_now_iso
+from app.services.customers import (
+    add_alias,
+    create_customer,
+    find_customer_by_phonetic_key,
+    get_customer,
+    utc_now_iso,
+)
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -93,9 +99,15 @@ def create_entry(
         cleaned_name = (customer_name or "").strip()
         if not cleaned_name:
             raise ValueError("customer_name is required when customer_id is null.")
-        cust = create_customer(conn, cleaned_name, created_at=created_at)
-        resolved_customer_id = cust["id"]
-        display_name = cust["display_name"]
+        existing_cust = find_customer_by_phonetic_key(conn, cleaned_name)
+        if existing_cust is not None:
+            resolved_customer_id = existing_cust["id"]
+            display_name = existing_cust["display_name"]
+            add_alias(conn, resolved_customer_id, cleaned_name)
+        else:
+            cust = create_customer(conn, cleaned_name, created_at=created_at)
+            resolved_customer_id = cust["id"]
+            display_name = cust["display_name"]
     else:
         cust = get_customer(conn, customer_id)
         if cust is None:

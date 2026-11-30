@@ -14,7 +14,7 @@ const rupeeFormatter = new Intl.NumberFormat("en-IN", {
 export function formatRupees(amount) {
   const num = Number(amount) || 0;
   const absFormatted = rupeeFormatter.format(Math.abs(Math.trunc(num)));
-  return num < 0 ? `-₹ ${absFormatted}` : `₹ ${absFormatted}`;
+  return num < 0 ? `-₹${absFormatted}` : `₹${absFormatted}`;
 }
 
 /**

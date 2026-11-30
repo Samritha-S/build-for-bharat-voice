@@ -305,8 +305,29 @@ function handleBalanceAnswer(res, fallbackName) {
     return;
   }
 
-  // Customer not found or near matches available (R6.4)
-  const queriedName = res.slots?.name || fallbackName || "";
+  // Candidate matches exist (exact-key collision or near matches) -> "Which X?"
+  const candidates = res.result?.candidates || res.customer?.candidates || [];
+  const queriedName =
+    res.slots?.name || fallbackName || candidates[0]?.display_name || "";
+
+  if (candidates.length > 0) {
+    const spoken = t("which_customer", { name: queriedName });
+    state.answer = {
+      kind: "balance",
+      found: false,
+      customerId: null,
+      displayName: queriedName,
+      balance: null,
+      spoken,
+      candidates,
+    };
+    state.statusMessage = spoken;
+    notify();
+    speakOnly(spoken);
+    return;
+  }
+
+  // Zero candidates -> "No account found"
   const spoken = t("customer_not_found", { name: queriedName });
   state.answer = {
     kind: "balance",
@@ -315,7 +336,45 @@ function handleBalanceAnswer(res, fallbackName) {
     displayName: queriedName,
     balance: null,
     spoken,
-    candidates: res.customer?.candidates || [],
+    candidates: [],
+  };
+  state.statusMessage = spoken;
+  notify();
+  speakOnly(spoken);
+}
+
+/**
+ * Show and speak the balance for a candidate customer selected from "Which X?".
+ */
+export function selectBalanceCandidate(cand) {
+  if (!cand) {
+    return;
+  }
+  const displayName = cand.display_name;
+  const balance = Number(cand.balance) || 0;
+  let spoken = "";
+  if (balance > 0) {
+    spoken = t("balance_answer", { name: displayName, amount: balance });
+  } else if (balance === 0) {
+    spoken = t("account_clear", { name: displayName });
+  } else {
+    spoken = t("balance_advance", {
+      name: displayName,
+      amount: Math.abs(balance),
+    });
+  }
+
+  state.phase = STATES.ANSWERING;
+  state.expecting = "command";
+  state.errorMessage = "";
+  state.answer = {
+    kind: "balance",
+    found: true,
+    customerId: cand.id,
+    displayName,
+    balance,
+    spoken,
+    candidates: [],
   };
   state.statusMessage = spoken;
   notify();

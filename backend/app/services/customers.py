@@ -88,6 +88,34 @@ def create_customer(
     }
 
 
+def find_customer_by_phonetic_key(
+    conn: sqlite3.Connection,
+    name: str,
+) -> dict[str, Any] | None:
+    """Find the earliest existing customer whose alias shares the same phonetic key."""
+    key = phonetic_key(normalize_text(name) or name.strip())
+    if not key:
+        return None
+    row = conn.execute(
+        """
+        SELECT c.id, c.display_name, c.created_at
+        FROM customer_aliases ca
+        JOIN customers c ON c.id = ca.customer_id
+        WHERE ca.phonetic_key = ?
+        ORDER BY c.id ASC
+        LIMIT 1
+        """,
+        (key,),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "id": int(row["id"]),
+        "display_name": str(row["display_name"]),
+        "created_at": str(row["created_at"]),
+    }
+
+
 def get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any] | None:
     """Fetch a single customer row by ID."""
     row = conn.execute(
