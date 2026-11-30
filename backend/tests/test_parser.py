@@ -1,7 +1,7 @@
 """Table-driven tests for the rule-based voice parser (45+ cases)."""
 
 import pytest
-from app.nlu.parser import parse_utterance
+from app.nlu.parser import parse_utterance, split_glued_tokens
 
 # Columns: (language, text, expecting, expected_intent, expected_name, expected_amount, expected_missing)
 PARSER_CASES: list[tuple[str, str, str, str, str | None, int | None, list[str]]] = [
@@ -144,3 +144,21 @@ def test_fuzzy_type_word_requires_amount() -> None:
     # Without an amount, fuzzy type matching must not misfire
     without_amount = parse_utterance("Ramesh credt", language="en-IN")
     assert without_amount.intent == "UNKNOWN"
+
+
+def test_split_glued_tokens_and_leave_nonsense_unsplit() -> None:
+    # "सौजमा" (5 chars) ends with known type word "जमा" (3 chars) -> split into ["सौ", "जमा"]
+    assert split_glued_tokens(["सौजमा"], "hi-IN") == ["सौ", "जमा"]
+    res_sau_jama = parse_utterance("सुनीता सौजमा", language="hi-IN")
+    assert res_sau_jama.intent == "ADD_PAYMENT"
+    assert res_sau_jama.slots == {"type": "payment", "amount": 100, "name": "सुनीता"}
+
+    # "पाँचसौ" starts with known number word "पाँच" -> split into ["पाँच", "सौ"]
+    res_paanch_sau = parse_utterance("रमेश पाँचसौ उधार", language="hi-IN")
+    assert res_paanch_sau.intent == "ADD_CREDIT"
+    assert res_paanch_sau.slots == {"type": "credit", "amount": 500, "name": "रमेश"}
+
+    # Arbitrary nonsense "शाहजमल" must NOT be split
+    assert split_glued_tokens(["शाहजमल"], "hi-IN") == ["शाहजमल"]
+    res_nonsense = parse_utterance("शाहजमल", language="hi-IN")
+    assert res_nonsense.intent == "UNKNOWN"

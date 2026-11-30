@@ -97,6 +97,15 @@
   color: var(--ink-interim);
 }
 
+.debug-transcripts {
+  width: 100%;
+  font-size: var(--text-xs);
+  color: var(--paper);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .voice-notice,
 .voice-error {
   width: 100%;

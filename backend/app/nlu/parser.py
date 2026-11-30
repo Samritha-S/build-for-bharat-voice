@@ -1,8 +1,9 @@
 """Rule-based intent and slot parser for Voice Khata."""
 
+import unicodedata
 from dataclasses import dataclass, field
 
-from app.nlu.lexicon import load_lexicon
+from app.nlu.lexicon import load_lexicon, load_numbers_data
 from app.nlu.names import _levenshtein, extract_name, strip_tamil_case_suffix
 from app.nlu.normalize import normalize_text, tokenize
 from app.nlu.numbers import select_amount
@@ -20,11 +21,102 @@ class ParsedUtterance:
     missing: list[str] = field(default_factory=list)
     confidence: float = 0.0
     normalized_text: str = ""
+    candidate_name: str | None = None
 
 
 def _build_keyword_sets(language: str) -> dict[str, set[str]]:
     lex = load_lexicon(language)
     return {k: set(v) for k, v in lex.items()}
+
+
+def _get_all_number_words() -> set[str]:
+    data = load_numbers_data()
+    return (
+        set(data["values"])
+        | set(data["compound_hundreds"])
+        | set(data["multipliers"])
+        | set(data["standalone_fractionals"])
+        | set(data["prefix_fractionals"])
+    )
+
+
+def _starts_with_combining_mark(text: str) -> bool:
+    return bool(text) and unicodedata.category(text[0]).startswith("M")
+
+
+def split_glued_tokens(tokens: list[str], language: str = "en-IN") -> list[str]:
+    """Split unrecognised tokens of 5+ chars that start or end with a known 3+ char type/number word.
+
+    Example: 'सौजमा' (5 chars) ends with 'जमा' (3 chars) -> ['सौ', 'जमा'].
+    Arbitrary nonsense like 'शाहजमल' does not start or end with a type/number word and is left intact.
+    """
+    kw = _build_keyword_sets(language)
+    number_words = _get_all_number_words()
+    strict_credit = kw["credit_words"] - {_AMBIGUOUS_UDHAR_TOKEN}
+    type_words = strict_credit | kw["payment_words"]
+
+    recognised = (
+        type_words
+        | number_words
+        | kw["balance_words"]
+        | kw["today_words"]
+        | kw["total_words"]
+        | kw["undo_words"]
+        | kw["yes_words"]
+        | kw["no_words"]
+        | kw["currency_words"]
+        | kw["stop_words"]
+        | kw["honorifics"]
+        | kw["particles_giver_is_customer"]
+        | kw["particles_giver_is_shop"]
+        | {"gave", _AMBIGUOUS_UDHAR_TOKEN}
+    )
+
+    anchors = sorted(
+        {w for w in (type_words | number_words) if len(w) >= 3 and " " not in w},
+        key=len,
+        reverse=True,
+    )
+
+    out: list[str] = []
+    for tok in tokens:
+        if len(tok) < 5 or tok.isdigit() or tok in recognised:
+            out.append(tok)
+            continue
+
+        split_pair: tuple[str, str] | None = None
+        for anchor in anchors:
+            if len(anchor) >= len(tok):
+                continue
+
+            # Check prefix match: tok == anchor + rem
+            if tok.startswith(anchor):
+                rem = tok[len(anchor) :]
+                if (
+                    len(rem) >= 2
+                    and not _starts_with_combining_mark(rem)
+                    and not (anchor.isascii() and len(anchor) == 3 and rem not in recognised)
+                ):
+                    split_pair = (anchor, rem)
+                    break
+
+            # Check suffix match: tok == rem + anchor
+            if tok.endswith(anchor):
+                rem = tok[: len(tok) - len(anchor)]
+                if (
+                    len(rem) >= 2
+                    and not _starts_with_combining_mark(anchor)
+                    and not (anchor.isascii() and len(anchor) == 3 and rem not in recognised)
+                ):
+                    split_pair = (rem, anchor)
+                    break
+
+        if split_pair is not None:
+            out.extend(split_pair)
+        else:
+            out.append(tok)
+
+    return out
 
 
 def _is_adjacent_to(start: int, end: int, tokens: list[str], words: set[str]) -> bool:
@@ -88,8 +180,8 @@ def _parse_single(
     pending: dict | None,
 ) -> ParsedUtterance:
     norm = normalize_text(text)
-    tokens = tokenize(text)
-    if not tokens:
+    raw_tokens = tokenize(text)
+    if not raw_tokens:
         return ParsedUtterance(
             intent="UNKNOWN",
             slots={"type": None, "amount": None, "name": None},
@@ -97,6 +189,10 @@ def _parse_single(
             confidence=0.0,
             normalized_text=norm,
         )
+
+    tokens = split_glued_tokens(raw_tokens, language)
+    if tokens != raw_tokens:
+        norm = " ".join(tokens)
 
     kw = _build_keyword_sets(language)
     token_set = set(tokens)
@@ -289,7 +385,6 @@ def _parse_single(
         if unambiguous_type:
             conf += 0.2
         elif used_only_udhar_mishearing:
-            # Lower confidence when relying on the "उधर" mishearing
             conf -= 0.1
         elif fuzzy_credit or fuzzy_payment:
             conf += 0.1
@@ -330,6 +425,7 @@ def _parse_single(
         missing=[],
         confidence=0.0,
         normalized_text=norm,
+        candidate_name=name if not (token_set & (kw["today_words"] | kw["total_words"])) else None,
     )
 
 

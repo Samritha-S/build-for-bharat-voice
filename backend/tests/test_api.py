@@ -338,3 +338,60 @@ def test_noisy_multi_token_name_subspan_matching(client: TestClient) -> None:
     assert b_ambig["customer"]["status"] == "near"
     cand_names = {c["display_name"] for c in b_ambig["customer"]["candidates"]}
     assert {"Ramesh", "Sunita"}.issubset(cand_names)
+
+
+def test_add_pending_when_customer_matched_without_amount_or_type(client: TestClient) -> None:
+    """When an utterance matches an existing or near customer but has no amount and no type,
+    return ADD_PENDING with slots.name set and missing=['type', 'amount'].
+    """
+    client.post("/api/demo/seed")
+
+    # 1. "सुनीता शाहजमल" (garbled amount/type) matches existing Sunita -> ADD_PENDING
+    r_garbled = client.post(
+        "/api/voice/interpret",
+        json={"text": "सुनीता शाहजमल", "language": "hi-IN"},
+    )
+    assert r_garbled.status_code == 200
+    b_garbled = r_garbled.json()
+    assert b_garbled["intent"] == "ADD_PENDING"
+    assert b_garbled["slots"] == {"type": None, "amount": None, "name": "सुनीता"}
+    assert b_garbled["missing"] == ["type", "amount"]
+    assert b_garbled["customer"]["status"] == "existing"
+    assert b_garbled["customer"]["display_name"] == "Sunita"
+
+    # 2. Near customer match ("Rakesh") without amount/type -> ADD_PENDING with status="near"
+    r_near = client.post(
+        "/api/voice/interpret",
+        json={"text": "Rakesh", "language": "en-IN"},
+    )
+    assert r_near.status_code == 200
+    b_near = r_near.json()
+    assert b_near["intent"] == "ADD_PENDING"
+    assert b_near["slots"]["name"] == "Rakesh"
+    assert b_near["missing"] == ["type", "amount"]
+    assert b_near["customer"]["status"] == "near"
+
+    # 3. Balance query and today query must NOT become ADD_PENDING
+    r_bal = client.post(
+        "/api/voice/interpret",
+        json={"text": "सुनीता बाकी", "language": "hi-IN"},
+    )
+    assert r_bal.json()["intent"] == "QUERY_BALANCE"
+
+    r_today = client.post(
+        "/api/voice/interpret",
+        json={"text": "आज का कुल", "language": "hi-IN"},
+    )
+    assert r_today.json()["intent"] == "QUERY_TODAY"
+
+    # 4. Unrecognised words with no matching customer stay UNKNOWN
+    for unknown_text in ("hello there", "शाहजमल"):
+        r_unk = client.post(
+            "/api/voice/interpret",
+            json={"text": unknown_text, "language": "hi-IN"},
+        )
+        assert r_unk.status_code == 200
+        b_unk = r_unk.json()
+        assert b_unk["intent"] == "UNKNOWN"
+        assert b_unk["slots"]["name"] is None
+        assert b_unk["missing"] == []

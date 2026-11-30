@@ -530,10 +530,12 @@ function createClarifyingView(missingSlot) {
       }
       const isBusy = st.phase === STATES.INTERPRETING;
 
-      // Show partial known slots (e.g. "Ramesh · ₹200")
+      // Show partial known slots (e.g. "Sunita · ₹200")
       const parts = [];
-      if (pending.name) {
-        parts.push(pending.name);
+      const displayCustomerName =
+        pending.customer?.display_name || pending.name || "";
+      if (displayCustomerName) {
+        parts.push(displayCustomerName);
       }
       if (pending.amount) {
         parts.push(formatRupees(pending.amount));

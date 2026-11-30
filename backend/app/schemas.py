@@ -10,6 +10,7 @@ ExpectingMode = Literal["command", "confirm", "slot"]
 IntentType = Literal[
     "ADD_CREDIT",
     "ADD_PAYMENT",
+    "ADD_PENDING",
     "QUERY_BALANCE",
     "QUERY_TODAY",
     "UNDO",

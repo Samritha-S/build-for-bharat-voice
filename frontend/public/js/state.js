@@ -64,6 +64,8 @@ const state = {
   errorMessage: "",
   interimText: "",
   finalText: "",
+  lastRawTranscript: "",
+  lastAlternatives: [],
   expecting: "command", // "command" | "confirm" | "slot"
   pending: null,
   /*
@@ -306,11 +308,11 @@ function computeMissingEntrySlots(slots) {
   if (!slots.name) {
     missing.push("name");
   }
-  if (!slots.amount) {
-    missing.push("amount");
-  }
   if (!slots.type) {
     missing.push("type");
+  }
+  if (!slots.amount) {
+    missing.push("amount");
   }
   return missing;
 }
@@ -522,6 +524,10 @@ export async function processTranscript(text, alternatives = []) {
   state.phase = STATES.INTERPRETING;
   state.finalText = trimmed;
   state.interimText = "";
+  state.lastRawTranscript = trimmed;
+  state.lastAlternatives = Array.isArray(alternatives)
+    ? alternatives.slice(0, 3)
+    : [];
   state.errorMessage = "";
   state.statusMessage = t("seal_busy");
   notify();
@@ -649,7 +655,11 @@ export async function processTranscript(text, alternatives = []) {
     }
 
     // 3. Standard command interpretation (or a new command started by voice)
-    if (res.intent === "ADD_CREDIT" || res.intent === "ADD_PAYMENT") {
+    if (
+      res.intent === "ADD_CREDIT" ||
+      res.intent === "ADD_PAYMENT" ||
+      res.intent === "ADD_PENDING"
+    ) {
       state.unknownStreak = 0;
       const slots = {
         type: res.slots?.type || null,

@@ -118,6 +118,8 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
         pending=pending_dict,
     )
 
+    intent = parsed.intent
+    missing = list(parsed.missing)
     spoken_name = parsed.slots.get("name")
     name_str = str(spoken_name) if spoken_name is not None else None
     amount_val = parsed.slots.get("amount")
@@ -127,14 +129,35 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
     confidence = parsed.confidence
 
     with get_db() as conn:
-        match, name_str, confidence = resolve_spoken_customer(
-            conn, name_str, confidence
-        )
+        # When the pure parser returned UNKNOWN (no amount, no type, no query/undo keyword),
+        # check whether a candidate name matches an existing or near customer (Item 1).
+        if (
+            intent == "UNKNOWN"
+            and payload.expecting == "command"
+            and parsed.candidate_name
+        ):
+            cand_match, resolved_name, cand_conf = resolve_spoken_customer(
+                conn, parsed.candidate_name, 0.65
+            )
+            if cand_match.status in ("existing", "near"):
+                intent = "ADD_PENDING"
+                match = cand_match
+                name_str = resolved_name
+                missing = ["type", "amount"]
+                confidence = cand_conf
+            else:
+                match = NameMatchResult(status="none")
+                name_str = None
+                confidence = 0.0
+        else:
+            match, name_str, confidence = resolve_spoken_customer(
+                conn, name_str, confidence
+            )
 
         logger.info(
             "Interpreted utterance: text=%r intent=%s confidence=%.2f",
             parsed.normalized_text,
-            parsed.intent,
+            intent,
             confidence,
         )
 
@@ -155,7 +178,7 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
         )
 
         result: dict[str, Any] | None = None
-        if parsed.intent == "QUERY_BALANCE":
+        if intent == "QUERY_BALANCE":
             if match.status == "existing" and match.customer_id is not None:
                 result = {
                     "customer_id": match.customer_id,
@@ -167,15 +190,15 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
                 result = {
                     "candidates": [c.model_dump() for c in candidates_out],
                 }
-        elif parsed.intent == "QUERY_TODAY":
+        elif intent == "QUERY_TODAY":
             result = get_today_summary(conn)
-        elif parsed.intent == "UNDO":
+        elif intent == "UNDO":
             result = {"entry": get_latest_active_entry(conn)}
 
     return VoiceInterpretResponse(
-        intent=parsed.intent,  # type: ignore[arg-type]
+        intent=intent,  # type: ignore[arg-type]
         slots=SlotsOut(type=type_str, amount=amount_int, name=name_str),  # type: ignore[arg-type]
-        missing=parsed.missing,
+        missing=missing,
         customer=customer_out,
         result=result,
         confidence=confidence,
