@@ -11,14 +11,14 @@
     "வரவு", "வரவா", "varavu", "கொடுத்தார்", "கொடுத்தான்", "கொடுத்தாங்க", "தந்தார்"
   ],
   "balance_words": [
-    "baaki", "balance", "बैलेंस", "பேலன்ஸ்", "owe", "owes", "owed",
-    "பாக்கி", "நிலுவை", "எவ்வளவு"
+    "baaki", "paaki", "pakki", "balance", "बैलेंस", "பேலன்ஸ்", "owe", "owes", "owed",
+    "பாக்கி", "நிலுவை", "எவ்வளவு", "evvalavu"
   ],
-  "today_words": ["aaj", "today", "இன்று", "இன்றைய"],
-  "total_words": ["total", "टोटल", "டோட்டல்", "மொத்தம்"],
-  "undo_words": ["undo", "अनडू", "அன்டூ", "நீக்கு", "நீக்கிவிடு", "ரத்து"],
+  "today_words": ["aaj", "today", "இன்று", "இன்றைய", "indru", "indraya"],
+  "total_words": ["total", "टोटल", "டோட்டல்", "மொத்தம்", "motham"],
+  "undo_words": ["undo", "अनडू", "அன்டூ", "நீக்கு", "நீக்கிவிடு", "ரத்து", "neekku", "nikku"],
   "yes_words": [
-    "yes", "यस", "எஸ்", "yeah", "ஆம்", "ஆமா", "சரி", "aam", "seri", "ok"
+    "yes", "यस", "எஸ்", "yeah", "ஆம்", "ஆமா", "சரி", "aam", "aama", "sari", "seri", "ok"
   ],
   "no_words": [
     "no", "நோ", "இல்லை", "வேண்டாம்", "illai",
@@ -28,7 +28,9 @@
   "stop_words": [
     "கடைசி", "பதிவை", "பதிவு", "தர", "வேண்டும்", "அவர்", "எனக்கு", "நான்",
     "கணக்கு", "கணக்கை", "khata", "खाता", "ledger", "account",
-    "add", "for", "to", "from", "please", "i", "ko", "ne", "s"
+    "add", "for", "to", "from", "please", "how", "much", "what", "does", "is", "i",
+    "ko", "ku", "kku", "ukku", "ne", "s",
+    "कितना", "kitna", "kitni", "எவ்வளவு", "evvalavu"
   ],
   "honorifics": [
     "bhai", "bhaiya", "ji", "anna", "akka", "sir", "madam", "uncle", "aunty",

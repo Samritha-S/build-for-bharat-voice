@@ -1,7 +1,11 @@
 """Table-driven tests for the rule-based voice parser (45+ cases)."""
 
 import pytest
-from app.nlu.parser import parse_utterance, split_glued_tokens
+from app.nlu.parser import (
+    parse_utterance,
+    parse_utterance_multilang,
+    split_glued_tokens,
+)
 
 # Columns: (language, text, expecting, expected_intent, expected_name, expected_amount, expected_missing)
 PARSER_CASES: list[tuple[str, str, str, str, str | None, int | None, list[str]]] = [
@@ -156,6 +160,49 @@ PARSER_CASES: list[tuple[str, str, str, str, str | None, int | None, list[str]]]
     ("en-IN", "stop", "confirm", "STOP", None, None, []),
     ("hi-IN", "स्टॉप", "command", "STOP", None, None, []),
     ("ta-IN", "ஸ்டாப்", "command", "STOP", None, None, []),
+
+    # --- G1: Romanised Hindi & Tamil in English mode (22 rows) ---
+    ("en-IN", "Ramesh ne 100 diye", "command", "ADD_PAYMENT", "Ramesh", 100, []),
+    ("en-IN", "Sunita ne 200 diya", "command", "ADD_PAYMENT", "Sunita", 200, []),
+    ("en-IN", "Ramesh ko 200 udhaar", "command", "ADD_CREDIT", "Ramesh", 200, []),
+    ("en-IN", "Karthik ko 150 udhar", "command", "ADD_CREDIT", "Karthik", 150, []),
+    ("en-IN", "Ramesh ku 200 kadan", "command", "ADD_CREDIT", "Ramesh", 200, []),
+    ("en-IN", "Meena kku 300 kadan", "command", "ADD_CREDIT", "Meena", 300, []),
+    ("en-IN", "Abdul 250 jama", "command", "ADD_PAYMENT", "Abdul", 250, []),
+    ("en-IN", "Sunita 100 varavu", "command", "ADD_PAYMENT", "Sunita", 100, []),
+    ("en-IN", "Ramesh baaki", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "Sunita paaki", "command", "QUERY_BALANCE", "Sunita", None, []),
+    ("en-IN", "Ramesh ka kitna baaki hai", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "aaj ka total", "command", "QUERY_TODAY", None, None, []),
+    ("en-IN", "aaj kul", "command", "QUERY_TODAY", None, None, []),
+    ("en-IN", "indru motham", "command", "QUERY_TODAY", None, None, []),
+    ("en-IN", "sari", "confirm", "YES", None, None, []),
+    ("en-IN", "aam", "confirm", "YES", None, None, []),
+    ("en-IN", "haan", "confirm", "YES", None, None, []),
+    ("en-IN", "illai", "confirm", "NO", None, None, []),
+    ("en-IN", "nahi", "confirm", "NO", None, None, []),
+    ("en-IN", "vendaam", "confirm", "NO", None, None, []),
+    ("en-IN", "hatao", "command", "UNDO", None, None, []),
+    ("en-IN", "neekku", "command", "UNDO", None, None, []),
+
+    # --- Owe mishearings & structural QUERY_BALANCE rule (17 rows) ---
+    ("en-IN", "how much does Ramesh iwe", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "how much does Ramesh oh", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "how much does Ramesh", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "what does Ramesh owe", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "Ramesh owe", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "how much Ramesh ow", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "how much does Ramesh o", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "how much does Ramesh oe", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "how much does Ramesh i owe", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "how much does Ramesh owl", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "Ramesh kitna", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("hi-IN", "रमेश कितना", "command", "QUERY_BALANCE", "रमेश", None, []),
+    ("hi-IN", "सुनीता कितनी", "command", "QUERY_BALANCE", "सुनीता", None, []),
+    ("ta-IN", "ரமேஷ் எவ்வளவு", "command", "QUERY_BALANCE", "ரமேஷ்", None, []),
+    ("ta-IN", "Ramesh evvalavu", "command", "QUERY_BALANCE", "Ramesh", None, []),
+    ("en-IN", "Ramesh owes 500", "command", "ADD_CREDIT", "Ramesh", 500, []),
+    ("en-IN", "how much is 500 for Ramesh", "command", "ADD_CREDIT", "Ramesh", 500, ["type"]),
 ]
 
 
@@ -270,3 +317,43 @@ def test_slot_type_number_shortcuts_and_choose_index() -> None:
     res_corr = parse_utterance("credit nahi, payment", language="en-IN", expecting="confirm")
     assert res_corr.intent == "CORRECT"
     assert res_corr.slots["type"] == "payment"
+
+
+def test_multilang_fallback_and_current_language_tiebreak() -> None:
+    """Verify G1 multi-language parsing:
+    - Current language wins immediately when confidence >= 0.6 (and wins ties).
+    - Falls back to other languages when current language returns UNKNOWN or < 0.6.
+    """
+    # 1. Current language >= 0.6 wins and sets detected_language to current language
+    parsed_en, det_en = parse_utterance_multilang(
+        "Ramesh ko 200 udhaar",
+        language="en-IN",
+    )
+    assert parsed_en.intent == "ADD_CREDIT"
+    assert parsed_en.confidence >= 0.6
+    assert det_en == "en-IN"
+
+    # 2. Pure Tamil sentence while current language is en-IN -> falls back to ta-IN
+    parsed_ta, det_ta = parse_utterance_multilang(
+        "இன்றைய மொத்தம்",
+        language="en-IN",
+    )
+    assert parsed_ta.intent == "QUERY_TODAY"
+    assert det_ta == "ta-IN"
+
+    # 3. Pure Hindi sentence while current language is ta-IN -> falls back to hi-IN
+    parsed_hi, det_hi = parse_utterance_multilang(
+        "पिछली एंट्री हटाओ",
+        language="ta-IN",
+    )
+    assert parsed_hi.intent == "UNDO"
+    assert det_hi == "hi-IN"
+
+    # 4. Restricted languages_to_try=["en-IN"] prevents fallback
+    parsed_restricted, det_restricted = parse_utterance_multilang(
+        "இன்றைய மொத்தம்",
+        language="en-IN",
+        languages_to_try=["en-IN"],
+    )
+    assert parsed_restricted.intent == "UNKNOWN"
+    assert det_restricted == "en-IN"

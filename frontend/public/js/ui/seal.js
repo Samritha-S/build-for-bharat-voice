@@ -19,6 +19,7 @@ import {
   STATES,
   handleSealTap,
   subscribe,
+  toggleAutoLanguage,
   toggleShopMode,
 } from "../state.js";
 
@@ -27,6 +28,7 @@ export function initSeal() {
   const sealWell = document.getElementById("seal-well");
   const sealLabel = document.getElementById("seal-label");
   const shopModeBtn = document.getElementById("shop-mode-btn");
+  const autoLangBtn = document.getElementById("auto-lang-btn");
   if (!sealBtn || !sealLabel) {
     return;
   }
@@ -56,6 +58,12 @@ export function initSeal() {
     });
   }
 
+  if (autoLangBtn) {
+    autoLangBtn.addEventListener("click", () => {
+      toggleAutoLanguage();
+    });
+  }
+
   subscribe((st) => {
     const isBusy =
       st.phase === STATES.INTERPRETING || st.phase === STATES.SAVING;
@@ -70,9 +78,11 @@ export function initSeal() {
     } else if (visualState === "waiting") {
       labelText = t("seal_waiting");
     } else if (visualState === "listening") {
-      labelText = t("seal_listening");
+      labelText = st.probingNotice || t("seal_listening");
     } else if (visualState === "paused") {
       labelText = t("seal_paused");
+    } else if (st.probingNotice) {
+      labelText = st.probingNotice;
     }
 
     sealBtn.dataset.state = visualState;
@@ -94,6 +104,16 @@ export function initSeal() {
     if (shopModeBtn) {
       shopModeBtn.textContent = t(st.shopMode ? "shop_mode_on" : "shop_mode_off");
       shopModeBtn.setAttribute("aria-pressed", st.shopMode ? "true" : "false");
+    }
+
+    if (autoLangBtn) {
+      autoLangBtn.textContent = t(
+        st.autoLanguage ? "auto_lang_on" : "auto_lang_off"
+      );
+      autoLangBtn.setAttribute(
+        "aria-pressed",
+        st.autoLanguage ? "true" : "false"
+      );
     }
   });
 }

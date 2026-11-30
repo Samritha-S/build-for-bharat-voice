@@ -12,26 +12,29 @@
     "வரவு", "வரவா", "varavu", "கொடுத்தார்", "கொடுத்தான்"
   ],
   "balance_words": [
-    "baaki", "baki", "balance", "बैलेंस", "பேலன்ஸ்",
-    "owe", "owes", "owed", "pending", "due", "how much"
+    "baaki", "baki", "paaki", "pakki", "balance", "बैलेंस", "பேலன்ஸ்",
+    "owe", "owes", "owed", "iwe", "oh", "ow", "o", "oe", "i owe", "owl",
+    "pending", "due", "how much"
   ],
-  "today_words": ["aaj", "today", "todays"],
-  "total_words": ["total", "टोटल", "டோட்டல்", "summary"],
-  "undo_words": ["undo", "अनडू", "அன்டூ", "remove", "delete", "revert"],
+  "today_words": ["aaj", "today", "todays", "indru", "indraya"],
+  "total_words": ["total", "टोटल", "டோட்டல்", "summary", "kul", "motham"],
+  "undo_words": ["undo", "अनडू", "அன்டூ", "remove", "delete", "revert", "hatao", "hata", "neekku", "nikku"],
   "yes_words": [
-    "yes", "यस", "எஸ்", "yeah", "yep", "yup", "ok", "okay", "sure", "save", "haan", "ji"
+    "yes", "यस", "எஸ்", "yeah", "yep", "yup", "ok", "okay", "sure", "save",
+    "haan", "ha", "ji", "aam", "aama", "sari", "seri", "theek", "sahi"
   ],
   "no_words": [
     "no", "nope", "nah", "cancel", "dont", "not",
     "nahi", "nhi", "नहीं", "नही", "नहि", "नो",
-    "இல்லை", "வேண்டாம்", "நோ", "illai"
+    "இல்லை", "வேண்டாம்", "நோ", "illai", "vendaam", "vendam"
   ],
   "currency_words": ["rupees", "rupee", "rupaye", "rupaiye", "rupaya", "rs", "₹", "inr"],
   "stop_words": [
     "add", "for", "to", "from", "please", "the", "a", "an", "of", "in", "on", "s",
-    "last", "entry", "record", "how", "much", "does", "is", "are", "i", "me", "my",
+    "last", "entry", "record", "how", "much", "what", "whats", "does", "do", "did", "is", "are", "i", "me", "my",
     "khata", "ledger", "account", "खाता", "கணக்கு",
-    "ko", "ne", "ka", "ki", "ke", "se"
+    "ko", "ku", "kku", "ukku", "ne", "ka", "ki", "ke", "se", "hai", "hain", "tha",
+    "kitna", "kitni", "kitne", "कितना", "कितनी", "எவ்வளவு", "evvalavu"
   ],
   "honorifics": [
     "bhai", "bhaiya", "ji", "anna", "akka", "sir", "madam", "uncle", "aunty", "mama", "chacha"

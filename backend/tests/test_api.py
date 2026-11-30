@@ -491,3 +491,49 @@ def test_shop_mode_wake_word_gate(
     assert body["remaining_text"] == expected_remaining
     assert body["intent"] == expected_intent
 
+
+def test_multilanguage_interpret_and_detected_language(client: TestClient) -> None:
+    """Verify languages_to_try and detected_language on POST /api/voice/interpret (G1)."""
+    client.post("/api/demo/seed")
+
+    # 1. Tamil query sent while UI language is en-IN -> detected_language == 'ta-IN'
+    r_ta = client.post(
+        "/api/voice/interpret",
+        json={
+            "text": "இன்றைய மொத்தம்",
+            "language": "en-IN",
+        },
+    )
+    assert r_ta.status_code == 200
+    b_ta = r_ta.json()
+    assert b_ta["intent"] == "QUERY_TODAY"
+    assert b_ta["detected_language"] == "ta-IN"
+
+    # 2. Hindi undo sent while UI language is ta-IN with custom languages_to_try
+    r_hi = client.post(
+        "/api/voice/interpret",
+        json={
+            "text": "पिछली एंट्री हटाओ",
+            "language": "ta-IN",
+            "languages_to_try": ["ta-IN", "hi-IN"],
+        },
+    )
+    assert r_hi.status_code == 200
+    b_hi = r_hi.json()
+    assert b_hi["intent"] == "UNDO"
+    assert b_hi["detected_language"] == "hi-IN"
+
+    # 3. Current language >= 0.6 keeps detected_language == current language
+    r_en = client.post(
+        "/api/voice/interpret",
+        json={
+            "text": "how much does Ramesh iwe",
+            "language": "en-IN",
+        },
+    )
+    assert r_en.status_code == 200
+    b_en = r_en.json()
+    assert b_en["intent"] == "QUERY_BALANCE"
+    assert b_en["detected_language"] == "en-IN"
+    assert b_en["result"]["display_name"] == "Ramesh"
+

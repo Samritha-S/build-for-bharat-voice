@@ -10,7 +10,7 @@ from app.nlu.normalize import normalize_text
 from app.nlu.parser import (
     extract_wake_word,
     has_recognised_vocabulary,
-    parse_utterance,
+    parse_utterance_multilang,
 )
 from app.nlu.translit import phonetic_key
 from app.schemas import (
@@ -141,6 +141,7 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
                 result=None,
                 confidence=0.0,
                 normalized_text=normalize_text(payload.text),
+                detected_language=payload.language,
                 wake=False,
                 remaining_text="",
                 has_recognised_word=False,
@@ -157,6 +158,7 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
                 result=None,
                 confidence=1.0,
                 normalized_text=normalize_text(payload.text),
+                detected_language=payload.language,
                 wake=True,
                 remaining_text="",
                 has_recognised_word=False,
@@ -166,9 +168,10 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
         effective_alts = non_empty_rem[1:]
         remaining_out = effective_text
 
-    parsed = parse_utterance(
+    parsed, detected_lang = parse_utterance_multilang(
         text=effective_text,
         language=payload.language,
+        languages_to_try=list(payload.languages_to_try) if payload.languages_to_try else None,
         expecting=payload.expecting,
         alternatives=effective_alts,
         pending=pending_dict,
@@ -291,8 +294,9 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
         recognised_vocab = (
             intent != "UNKNOWN"
             or match.status in ("existing", "near")
+            or has_recognised_vocabulary(effective_text, detected_lang)
             or has_recognised_vocabulary(effective_text, payload.language)
-            or any(has_recognised_vocabulary(a, payload.language) for a in effective_alts)
+            or any(has_recognised_vocabulary(a, detected_lang) for a in effective_alts)
         )
 
     return VoiceInterpretResponse(
@@ -309,6 +313,7 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
         result=result,
         confidence=confidence,
         normalized_text=parsed.normalized_text,
+        detected_language=detected_lang,  # type: ignore[arg-type]
         wake=wake_flag,
         remaining_text=remaining_out,
         has_recognised_word=recognised_vocab,

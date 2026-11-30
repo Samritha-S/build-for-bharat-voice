@@ -79,8 +79,13 @@ function syncStaticCopy(st) {
   // Voice notice and error banners
   const noticeEl = document.getElementById("voice-notice");
   if (noticeEl) {
-    if (st.voiceNoticeKey) {
-      noticeEl.textContent = t(st.voiceNoticeKey);
+    const noticeText = st.exampleHintText
+      ? st.exampleHintText
+      : st.voiceNoticeKey
+        ? t(st.voiceNoticeKey)
+        : "";
+    if (noticeText) {
+      noticeEl.textContent = noticeText;
       noticeEl.classList.remove("is-hidden");
     } else {
       noticeEl.textContent = "";

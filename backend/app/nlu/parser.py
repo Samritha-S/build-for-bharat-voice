@@ -17,6 +17,11 @@ _WAKE_GREETING_PREFIXES = {
     "ஏய்", "ஹே",
     "हे", "हाय", "ओके",
 }
+_WEAK_OWE_MISHEARINGS = {"iwe", "oh", "ow", "o", "oe", "owl"}
+_STRUCTURAL_QUESTION_WORDS = {
+    "what", "kitna", "कितना", "kitni", "कितनी", "எவ்வளவு", "evvalavu",
+}
+ALL_SUPPORTED_LANGUAGES: tuple[str, ...] = ("en-IN", "hi-IN", "ta-IN")
 
 _LANG_TOKEN_MAP: dict[str, str] = {
     "english": "en-IN",
@@ -234,6 +239,35 @@ def _resolve_last_type_token(
         elif tok in strict_credit_words:
             last_type = "credit"
     return last_type
+
+
+def _match_lexicon_entries(
+    token_set: set[str],
+    norm: str,
+    entries: set[str],
+) -> tuple[bool, set[str]]:
+    """Match single-token and multi-token entries (such as 'how much' or 'i owe').
+
+    Returns `(matched_any, matched_phrase_component_tokens)`.
+    """
+    matched = False
+    phrase_tokens: set[str] = set()
+    padded = f" {norm} "
+    for entry in entries:
+        if " " in entry:
+            if f" {entry} " in padded:
+                matched = True
+                phrase_tokens.update(entry.split())
+        elif entry in token_set:
+            matched = True
+    return matched, phrase_tokens
+
+
+def _has_balance_question_phrase(token_set: set[str], norm: str) -> bool:
+    """Return True if text contains a balance question word/phrase across en, hi, or ta."""
+    if " how much " in f" {norm} ":
+        return True
+    return bool(token_set & _STRUCTURAL_QUESTION_WORDS)
 
 
 def _parse_single(
@@ -462,7 +496,14 @@ def _parse_single(
 
     # 3C. Who owes the most / top owed (R21.2)
     has_top_word = bool(token_set & top_owed_words)
-    has_balance_word = bool(token_set & kw["balance_words"])
+    has_balance_word, balance_phrase_tokens = _match_lexicon_entries(
+        token_set, norm, kw["balance_words"]
+    )
+    has_strong_balance_word, _ = _match_lexicon_entries(
+        token_set, norm, kw["balance_words"] - _WEAK_OWE_MISHEARINGS
+    )
+    has_question_phrase = _has_balance_question_phrase(token_set, norm)
+
     if (
         has_top_word
         and (has_balance_word or len(token_set & top_owed_words) >= 2)
@@ -479,7 +520,7 @@ def _parse_single(
     # 3D. Total baaki / total owed across all customers (R21.3)
     if (
         (token_set & total_owed_words)
-        and has_balance_word
+        and has_strong_balance_word
         and not (token_set & kw["today_words"])
         and amount is None
     ):
@@ -504,7 +545,7 @@ def _parse_single(
         )
         excluded_indices.update(fuzzy_indices)
 
-    name_known = all_known
+    name_known = all_known | balance_phrase_tokens | _STRUCTURAL_QUESTION_WORDS | {"how", "much"}
     if expecting in ("slot_type", "choose"):
         name_known = name_known | ordinal_words
     name = extract_name(tokens, excluded_indices, name_known, kw["honorifics"])
@@ -519,7 +560,7 @@ def _parse_single(
             normalized_text=norm,
         )
 
-    # 5. Balance query: balance word AND a name AND no amount
+    # 5A. Balance query (keyword): balance word/phrase AND a name AND no amount
     if has_balance_word and name and amount is None:
         conf = 0.5 + 0.2 + 0.15
         return ParsedUtterance(
@@ -527,6 +568,25 @@ def _parse_single(
             slots={"type": None, "amount": None, "name": name},
             missing=[],
             confidence=round(conf, 2),
+            normalized_text=norm,
+        )
+
+    # 5B. Structural balance query: question phrase ("how much", "what", "kitna", "कितना",
+    # "kitni", "எவ்வளவு", "evvalavu") + customer name + NO amount + NO credit or payment word
+    has_explicit_credit_or_payment = bool(
+        token_set & (strict_credit_words | kw["payment_words"])
+    ) or ("gave" in token_set)
+    if (
+        has_question_phrase
+        and name
+        and amount is None
+        and not has_explicit_credit_or_payment
+    ):
+        return ParsedUtterance(
+            intent="QUERY_BALANCE",
+            slots={"type": None, "amount": None, "name": name},
+            missing=[],
+            confidence=0.80,
             normalized_text=norm,
         )
 
@@ -701,8 +761,8 @@ def _parse_single(
             normalized_text=norm,
         )
 
-    # 9. Balance query even without a name (missing=["name"])
-    if has_balance_word and amount is None:
+    # 9. Balance query even without a name (missing=["name"]) — strong balance words only
+    if has_strong_balance_word and amount is None:
         return ParsedUtterance(
             intent="QUERY_BALANCE",
             slots={"type": None, "amount": None, "name": None},
@@ -795,3 +855,62 @@ def parse_utterance(
         if parsed.confidence > best.confidence:
             best = parsed
     return best
+
+
+def parse_utterance_multilang(
+    text: str,
+    language: str = "en-IN",
+    languages_to_try: list[str] | None = None,
+    expecting: str = "command",
+    alternatives: list[str] | None = None,
+    pending: dict | None = None,
+) -> tuple[ParsedUtterance, str]:
+    """Parse `text` across `languages_to_try` (default all three, `language` first).
+
+    - If `language` produces a non-UNKNOWN intent with confidence >= 0.6, it wins immediately.
+    - Otherwise parses with the remaining languages in order and keeps the strictly higher
+      confidence result (`language` wins ties).
+    - Returns `(winning_parse, detected_language)`.
+    """
+    if languages_to_try:
+        ordered_langs: list[str] = []
+        if language in languages_to_try:
+            ordered_langs.append(language)
+        for lg in languages_to_try:
+            if lg not in ordered_langs:
+                ordered_langs.append(lg)
+    else:
+        ordered_langs = [
+            language,
+            *[lg for lg in ALL_SUPPORTED_LANGUAGES if lg != language],
+        ]
+
+    first_lang = ordered_langs[0]
+    best_parsed = parse_utterance(
+        text=text,
+        language=first_lang,
+        expecting=expecting,
+        alternatives=alternatives,
+        pending=pending,
+    )
+    best_lang = first_lang
+
+    if best_parsed.intent != "UNKNOWN" and best_parsed.confidence >= 0.6:
+        return best_parsed, best_lang
+
+    for alt_lang in ordered_langs[1:]:
+        cand_parsed = parse_utterance(
+            text=text,
+            language=alt_lang,
+            expecting=expecting,
+            alternatives=alternatives,
+            pending=pending,
+        )
+        if cand_parsed.intent != "UNKNOWN" and (
+            best_parsed.intent == "UNKNOWN"
+            or cand_parsed.confidence > best_parsed.confidence
+        ):
+            best_parsed = cand_parsed
+            best_lang = alt_lang
+
+    return best_parsed, best_lang

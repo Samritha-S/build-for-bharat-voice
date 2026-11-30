@@ -275,6 +275,14 @@
   max-width: var(--measure-max);
 }
 
+.mode-toggles-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1) var(--space-3);
+}
+
 .shop-mode-toggle {
   min-height: var(--touch-min);
   min-width: var(--touch-min);
@@ -292,6 +300,11 @@
 
 .shop-mode-toggle:hover {
   color: var(--slip);
+}
+
+.shop-mode-toggle:focus-visible {
+  outline: 3px solid var(--brass);
+  outline-offset: 2px;
 }
 
 /* ---- Paper writing strip under the seal (Part 2.3: no red left rule or red bottom border) ---- */

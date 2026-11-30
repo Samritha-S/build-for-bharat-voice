@@ -27,7 +27,13 @@ import {
   voidEntry,
 } from "./api.js";
 import { logDebug, setDebugNoiseState } from "./debug.js";
-import { getLanguage, onLanguageChange, setLanguage, t } from "./i18n.js";
+import {
+  SUPPORTED_LANGUAGES,
+  getLanguage,
+  onLanguageChange,
+  setLanguage,
+  t,
+} from "./i18n.js";
 import {
   SPEECH_CONFIG,
   cancelSpeech,
@@ -60,6 +66,16 @@ const ATTENTION_COMMAND_MS = 12_000;
 const ATTENTION_QUESTION_MS = 30_000;
 const FAINT_UNKNOWN_CLEAR_MS = 1_500;
 const SHOP_MODE_STORAGE_KEY = "voice_khata_shop_mode";
+const AUTO_LANG_STORAGE_KEY = "voice_khata_auto_language";
+const LAST_LANG_STORAGE_KEY = "lastLanguage";
+const MRU_LANGS_STORAGE_KEY = "voice_khata_mru_langs";
+const AUTO_LANG_FAILURE_THRESHOLD = 2;
+const AUTO_LANG_MAX_PROBES = 3;
+const MANUAL_LANG_LOCK_MS = 120_000;
+const AUTO_LANG_COOLDOWN_MS = 20_000;
+const AUTO_LANG_LOW_CONFIDENCE = 0.3;
+
+let mruLanguages = [...SUPPORTED_LANGUAGES];
 
 function generateClientRequestId() {
   if (window.crypto && typeof window.crypto.randomUUID === "function") {
@@ -88,10 +104,106 @@ function writeSavedShopMode(enabled) {
   }
 }
 
+function readSavedAutoLanguage() {
+  try {
+    const saved = window.localStorage.getItem(AUTO_LANG_STORAGE_KEY);
+    if (saved === "off") {
+      return false;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function writeSavedAutoLanguage(enabled) {
+  try {
+    window.localStorage.setItem(AUTO_LANG_STORAGE_KEY, enabled ? "on" : "off");
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function readSavedMruLanguages(initialActiveLang) {
+  const ordered = [];
+  const pushValid = (lang) => {
+    if (SUPPORTED_LANGUAGES.includes(lang) && !ordered.includes(lang)) {
+      ordered.push(lang);
+    }
+  };
+
+  pushValid(initialActiveLang);
+
+  try {
+    const lastSaved = window.localStorage.getItem(LAST_LANG_STORAGE_KEY);
+    pushValid(lastSaved);
+  } catch {
+    // Ignore storage failures
+  }
+
+  try {
+    const rawMru = window.localStorage.getItem(MRU_LANGS_STORAGE_KEY);
+    if (rawMru) {
+      const parsed = JSON.parse(rawMru);
+      if (Array.isArray(parsed)) {
+        parsed.forEach(pushValid);
+      }
+    }
+  } catch {
+    // Ignore storage failures
+  }
+
+  SUPPORTED_LANGUAGES.forEach(pushValid);
+  return ordered;
+}
+
+function recordLanguageSuccess(lang) {
+  if (!SUPPORTED_LANGUAGES.includes(lang)) {
+    return;
+  }
+  mruLanguages = [lang, ...mruLanguages.filter((item) => item !== lang)];
+  state.lastLanguage = lang;
+  try {
+    window.localStorage.setItem(LAST_LANG_STORAGE_KEY, lang);
+    window.localStorage.setItem(
+      MRU_LANGS_STORAGE_KEY,
+      JSON.stringify(mruLanguages)
+    );
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function getOrderedOtherLanguages(baseLang) {
+  return mruLanguages.filter((item) => item !== baseLang);
+}
+
+function buildLanguagesToTry(primaryLang) {
+  const start = SUPPORTED_LANGUAGES.includes(primaryLang)
+    ? primaryLang
+    : state.language;
+  return [start, ...getOrderedOtherLanguages(start)];
+}
+
+function localizedLanguageName(langCode) {
+  if (langCode === "hi-IN") return t("lang_name_hi");
+  if (langCode === "ta-IN") return t("lang_name_ta");
+  return t("lang_name_en");
+}
+
+function formatTryingLanguage(langCode) {
+  return t("trying_language", { language: localizedLanguageName(langCode) });
+}
+
+function buildExamplePhrasesHint() {
+  return `${t("try_saying")}: ${t("example_1")} · ${t("example_2")} · ${t("example_3")}`;
+}
+
 const state = {
   phase: STATES.IDLE,
   sealState: "idle", // "idle" | "listening" | "waiting" | "speaking" | "thinking" | "paused" | "disabled"
   shopMode: true,
+  autoLanguage: true,
   attentionOpen: false,
   manualTapHelpEligible: false,
   session: {
@@ -101,6 +213,14 @@ const state = {
     lastHeardAt: 0,
   },
   language: "en-IN",
+  recognizerLanguage: "en-IN",
+  lastLanguage: "en-IN",
+  probingNotice: "",
+  exampleHintText: "",
+  autoLangFailures: 0,
+  probeEpisode: null, // { originalLang, candidates, probeCount }
+  manualLockUntil: 0,
+  lastAutoSwitchAt: 0,
   speechSupported: isSpeechRecognitionSupported(),
   micBlocked: false,
   voiceNoticeKey: null,
@@ -267,10 +387,157 @@ function openAttentionWindow({ startCountdown = true } = {}) {
     state.attentionOpen = false;
     state.manualTapHelpEligible = false;
     state.interimText = "";
+    resetAutoLangProbe({ reason: "attention window closed" });
     state.statusMessage = t("seal_waiting");
     logDebug(`attention window closed (${budgetMs / 1000}s elapsed)`);
     notify();
   }, budgetMs);
+}
+
+function resetAutoLangProbe({ reason = "" } = {}) {
+  if (state.probeEpisode || state.recognizerLanguage !== state.language) {
+    state.recognizerLanguage = state.language;
+    state.probeEpisode = null;
+    state.probingNotice = "";
+    if (reason) {
+      logDebug(`auto-lang: probe reset (${reason}) -> ${state.language}`);
+    }
+  }
+  state.autoLangFailures = 0;
+}
+
+function handleAutoLanguageSuccess(res, activeParseLang) {
+  state.autoLangFailures = 0;
+  state.exampleHintText = "";
+
+  const detected = SUPPORTED_LANGUAGES.includes(res.detected_language)
+    ? res.detected_language
+    : activeParseLang;
+  const hadActiveProbe = Boolean(state.probeEpisode);
+  state.probeEpisode = null;
+  state.probingNotice = "";
+  recordLanguageSuccess(detected);
+
+  if (detected !== state.language) {
+    const now = Date.now();
+    if (!state.autoLanguage) {
+      state.recognizerLanguage = state.language;
+      logDebug(`auto-lang: switch to ${detected} skipped (auto language off)`);
+      return;
+    }
+    if (now < state.manualLockUntil) {
+      state.recognizerLanguage = state.language;
+      const secs = Math.ceil((state.manualLockUntil - now) / 1000);
+      logDebug(
+        `auto-lang: switch to ${detected} blocked by lock (${secs}s left)`
+      );
+      return;
+    }
+    if (
+      state.lastAutoSwitchAt > 0 &&
+      now - state.lastAutoSwitchAt < AUTO_LANG_COOLDOWN_MS
+    ) {
+      state.recognizerLanguage = state.language;
+      logDebug(`auto-lang: switch to ${detected} blocked by 20s cooldown`);
+      return;
+    }
+
+    const prevLang = state.language;
+    state.lastAutoSwitchAt = now;
+    state.recognizerLanguage = detected;
+    logDebug(
+      `auto-lang: switch ${prevLang} -> ${detected} (detected=${res.detected_language || "-"}, probe=${hadActiveProbe})`
+    );
+    setLanguage(detected);
+    return;
+  }
+
+  state.recognizerLanguage = state.language;
+}
+
+function handleAutoLanguageFailure({ fromTyped = false } = {}) {
+  if (fromTyped) {
+    return "none";
+  }
+
+  state.autoLangFailures += 1;
+
+  if (!state.autoLanguage) {
+    logDebug(
+      `auto-lang: failure #${state.autoLangFailures} (auto language off)`
+    );
+    return "none";
+  }
+
+  const now = Date.now();
+  if (now < state.manualLockUntil) {
+    const secs = Math.ceil((state.manualLockUntil - now) / 1000);
+    logDebug(
+      `auto-lang: failure #${state.autoLangFailures} (locked ${secs}s left)`
+    );
+    return "none";
+  }
+
+  if (
+    !state.probeEpisode &&
+    state.lastAutoSwitchAt > 0 &&
+    now - state.lastAutoSwitchAt < AUTO_LANG_COOLDOWN_MS
+  ) {
+    logDebug(
+      `auto-lang: failure #${state.autoLangFailures} (20s cooldown active)`
+    );
+    return "none";
+  }
+
+  if (!state.probeEpisode) {
+    if (state.autoLangFailures < AUTO_LANG_FAILURE_THRESHOLD) {
+      logDebug(
+        `auto-lang: failure ${state.autoLangFailures}/${AUTO_LANG_FAILURE_THRESHOLD} in ${state.recognizerLanguage}`
+      );
+      return "none";
+    }
+
+    const candidates = getOrderedOtherLanguages(state.language);
+    const nextLang = candidates[0];
+    state.probeEpisode = {
+      originalLang: state.language,
+      candidates,
+      probeCount: 1,
+    };
+    state.recognizerLanguage = nextLang;
+    state.probingNotice = formatTryingLanguage(nextLang);
+    state.exampleHintText = "";
+    logDebug(
+      `auto-lang: probe 1/${AUTO_LANG_MAX_PROBES} -> ${nextLang} (order=${candidates.join(",")})`
+    );
+    return "probing";
+  }
+
+  if (state.probeEpisode.probeCount < AUTO_LANG_MAX_PROBES) {
+    state.probeEpisode.probeCount += 1;
+    const idx =
+      (state.probeEpisode.probeCount - 1) %
+      state.probeEpisode.candidates.length;
+    const nextLang = state.probeEpisode.candidates[idx];
+    state.recognizerLanguage = nextLang;
+    state.probingNotice = formatTryingLanguage(nextLang);
+    logDebug(
+      `auto-lang: probe ${state.probeEpisode.probeCount}/${AUTO_LANG_MAX_PROBES} -> ${nextLang}`
+    );
+    return "probing";
+  }
+
+  const origLang = state.probeEpisode.originalLang;
+  state.recognizerLanguage = origLang;
+  state.probeEpisode = null;
+  state.probingNotice = "";
+  state.autoLangFailures = 0;
+  state.lastAutoSwitchAt = now;
+  state.exampleHintText = buildExamplePhrasesHint();
+  logDebug(
+    `auto-lang: max ${AUTO_LANG_MAX_PROBES} probes exhausted -> restored ${origLang}, showing examples`
+  );
+  return "exhausted";
 }
 
 function showFaintUnknownOnWritingLine(heardText) {
@@ -360,6 +627,7 @@ export function pauseSession({ speak = false } = {}) {
   state.session.paused = true;
   state.attentionOpen = false;
   state.manualTapHelpEligible = false;
+  resetAutoLangProbe({ reason: "session paused" });
   state.phase = restingPhaseForActiveSlip();
   const msg = t("paused_spoken");
   state.statusMessage = t("seal_paused");
@@ -395,6 +663,8 @@ export function stopSessionByVoice() {
   state.session.failures = 0;
   state.attentionOpen = false;
   state.manualTapHelpEligible = false;
+  resetAutoLangProbe({ reason: "session stopped" });
+  state.exampleHintText = "";
   state.phase = STATES.IDLE;
   state.parchi = null;
   state.pending = null;
@@ -1096,6 +1366,7 @@ export async function processTranscript(
     state.finalText = trimmed;
     state.interimText = "";
     state.faintText = "";
+    state.exampleHintText = "";
     state.lastRawTranscript = trimmed;
     state.lastAlternatives = Array.isArray(alternatives)
       ? alternatives.slice(0, 3)
@@ -1123,21 +1394,28 @@ export async function processTranscript(
         : null;
 
     const gateParam = needWake ? "wake_required" : null;
+    const activeParseLang =
+      fromTyped || needWake
+        ? state.language
+        : state.recognizerLanguage || state.language;
+    const languagesToTry = buildLanguagesToTry(activeParseLang);
+
     logDebug(
-      `interpret req: gate=${gateParam || "none"} exp=${activeExpecting} text="${trimmed}"`
+      `interpret req: lang=${activeParseLang} try=[${languagesToTry.join(",")}] gate=${gateParam || "none"} exp=${activeExpecting} text="${trimmed}"`
     );
 
     const res = await interpretVoice({
       text: trimmed,
       alternatives,
-      language: state.language,
+      language: activeParseLang,
+      languages_to_try: languagesToTry,
       expecting: activeExpecting,
       pending: pendingPayload,
       gate: gateParam,
     });
 
     logDebug(
-      `interpret res: intent=${res.intent} wake=${res.wake ?? "-"} conf=${res.confidence} recWord=${Boolean(res.has_recognised_word)}`
+      `interpret res: intent=${res.intent} detLang=${res.detected_language || "-"} wake=${res.wake ?? "-"} conf=${res.confidence} recWord=${Boolean(res.has_recognised_word)}`
     );
 
     // F1: Closed attention window wake-word gate
@@ -1178,16 +1456,55 @@ export async function processTranscript(
       return;
     }
 
-    // 0B. Global voice command: SWITCH_LANGUAGE (R22.1)
+    // 0B. Global voice command: SWITCH_LANGUAGE (R22.1 & G2 120 s lock)
     if (res.intent === "SWITCH_LANGUAGE" && res.slots?.language) {
+      const targetLang = res.slots.language;
+      state.manualLockUntil = Date.now() + MANUAL_LANG_LOCK_MS;
+      resetAutoLangProbe();
+      state.exampleHintText = "";
+      state.recognizerLanguage = targetLang;
+      recordLanguageSuccess(targetLang);
+      logDebug(`auto-lang: voice switch -> ${targetLang} (lock 120s)`);
+
       cancelSpeech("language-switch");
-      setLanguage(res.slots.language);
+      setLanguage(targetLang);
       const greeting = t("session_start");
       state.statusMessage = greeting;
       state.phase = restingPhaseForActiveSlip();
       notify();
       speakAndContinueSession(greeting, resolveCurrentExpectingMode());
       return;
+    }
+
+    // 0C. G2 Auto-language evaluation inside an open attention window
+    const isAutoLangFailure =
+      res.intent === "UNKNOWN" ||
+      (typeof res.confidence === "number" &&
+        res.confidence < AUTO_LANG_LOW_CONFIDENCE);
+
+    if (isAutoLangFailure) {
+      const probeAction = handleAutoLanguageFailure({ fromTyped });
+      if (probeAction === "probing" || probeAction === "exhausted") {
+        // Switch ONLY recognizer language (or restore after 3 probes). Do NOT speak.
+        state.parchi = previousParchi;
+        state.pending = previousPending;
+        state.chooseContext = previousChoose;
+        state.phase = restingPhaseForActiveSlip();
+        state.expecting = resolveCurrentExpectingMode();
+        state.errorMessage = "";
+        state.statusMessage =
+          state.probingNotice ||
+          (state.attentionOpen ? t("seal_listening") : t("seal_waiting"));
+        showFaintUnknownOnWritingLine(trimmed);
+        scheduleAutoListen(200, state.expecting);
+        return;
+      }
+      if (typeof res.confidence === "number" && res.confidence < AUTO_LANG_LOW_CONFIDENCE) {
+        // Treat sub-0.3 confidence parses as unrecognised rather than executing low-confidence intents
+        res.intent = "UNKNOWN";
+      }
+    } else {
+      handleAutoLanguageSuccess(res, activeParseLang);
     }
 
     // 1. Handling CHOOSE between candidates (R19)
@@ -1639,8 +1956,13 @@ function beginListening(expectingMode) {
 
   armSessionSilenceTimer();
 
+  const listenLanguage =
+    state.shopMode && !state.attentionOpen
+      ? state.language
+      : state.recognizerLanguage || state.language;
+
   const started = startListening({
-    language: state.language,
+    language: listenLanguage,
     expecting: state.expecting,
     onStart: () => {
       state.phase = STATES.LISTENING;
@@ -1648,7 +1970,7 @@ function beginListening(expectingMode) {
       state.statusMessage =
         state.shopMode && !state.attentionOpen
           ? t("seal_waiting")
-          : t("seal_listening");
+          : state.probingNotice || t("seal_listening");
       notify();
     },
     onInterim: (interim, finalSoFar) => {
@@ -1771,6 +2093,8 @@ export function handleSealTap() {
     return;
   }
 
+  state.exampleHintText = "";
+
   // Barge-in while speaking: cancel speech and start listening immediately
   if (isSpeaking()) {
     cancelSpeech("barge-in");
@@ -1857,6 +2181,23 @@ export function toggleShopMode() {
       clearAttentionTimer();
       state.attentionOpen = true;
       armSessionSilenceTimer();
+    }
+  }
+  notify();
+}
+
+export function toggleAutoLanguage() {
+  state.autoLanguage = !state.autoLanguage;
+  writeSavedAutoLanguage(state.autoLanguage);
+  logDebug(`auto-lang: toggled -> ${state.autoLanguage ? "ON" : "OFF"}`);
+
+  if (!state.autoLanguage) {
+    const wasProbing = state.recognizerLanguage !== state.language;
+    resetAutoLangProbe({ reason: "toggled off" });
+    state.exampleHintText = "";
+    if (wasProbing && state.phase === STATES.LISTENING) {
+      stopListening("auto-lang-off");
+      scheduleAutoListen(150, resolveCurrentExpectingMode());
     }
   }
   notify();
@@ -2211,11 +2552,23 @@ export async function loadSampleKhata() {
 }
 
 export function switchLanguage(lang) {
+  if (!SUPPORTED_LANGUAGES.includes(lang)) {
+    return;
+  }
   clearPostSpeechTimer();
   clearSessionIdleTimer();
   stopListening("language-switch");
   cancelSpeech("language-switch");
+
+  state.manualLockUntil = Date.now() + MANUAL_LANG_LOCK_MS;
+  resetAutoLangProbe();
+  state.exampleHintText = "";
+  state.recognizerLanguage = lang;
+  recordLanguageSuccess(lang);
+  logDebug(`auto-lang: manual tab switch -> ${lang} (lock 120s)`);
+
   setLanguage(lang);
+  notify();
 
   if (state.session.active && !state.session.paused) {
     const greeting = t("session_start");
@@ -2239,7 +2592,11 @@ export function setMobileTab(tab) {
 
 export function initStore() {
   state.language = getLanguage();
+  state.recognizerLanguage = state.language;
+  mruLanguages = readSavedMruLanguages(state.language);
+  state.lastLanguage = mruLanguages[0] || state.language;
   state.shopMode = readSavedShopMode();
+  state.autoLanguage = readSavedAutoLanguage();
   state.statusMessage = t("seal_idle");
   if (!state.speechSupported) {
     state.errorMessage = t("no_chrome");
@@ -2254,6 +2611,9 @@ export function initStore() {
 
   onLanguageChange((newLang) => {
     state.language = newLang;
+    state.recognizerLanguage = newLang;
+    state.probingNotice = "";
+    state.exampleHintText = "";
     state.voiceNoticeKey = null;
     if (state.pending) {
       state.pending.promptText = promptForMissingSlot(state.pending.missing);

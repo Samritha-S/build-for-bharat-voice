@@ -53,6 +53,7 @@ class VoiceInterpretRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=300)
     alternatives: list[str] = Field(default_factory=list, max_length=10)
     language: LanguageCode = "en-IN"
+    languages_to_try: list[LanguageCode] | None = Field(default=None, max_length=3)
     expecting: ExpectingMode = "command"
     pending: PendingSlots | None = None
     gate: Literal["wake_required"] | None = None
@@ -108,6 +109,7 @@ class VoiceInterpretResponse(BaseModel):
     result: dict[str, Any] | None = None
     confidence: float
     normalized_text: str
+    detected_language: LanguageCode = "en-IN"
     wake: bool | None = None
     remaining_text: str | None = None
     has_recognised_word: bool = False
