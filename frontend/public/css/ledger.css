@@ -1,0 +1,141 @@
+/**
+ * Right-hand paper ledger page styling (css/ledger.css).
+ */
+
+.ledger-page {
+  background-color: var(--paper);
+  color: var(--ink);
+  padding: var(--space-5);
+}
+
+.ledger-root {
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.ledger-top-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 4px double var(--rule);
+}
+
+.ledger-total-label {
+  font-family: var(--font-serif);
+  font-size: var(--text-md);
+}
+
+.ledger-total-figure {
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+  color: var(--udhaar);
+}
+
+.customer-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.customer-row-btn {
+  width: 100%;
+  min-height: 56px;
+  padding: var(--space-2) var(--space-3);
+  background: transparent;
+  color: var(--ink);
+  border: none;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  cursor: pointer;
+  text-align: left;
+}
+
+.customer-row-btn:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.customer-row-name {
+  font-family: var(--font-serif);
+  font-size: var(--text-md);
+}
+
+.customer-row-balance {
+  font-family: var(--font-serif);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.customer-row-balance[data-sign="positive"] {
+  color: var(--udhaar);
+}
+
+.customer-row-balance[data-sign="negative"] {
+  color: var(--jama);
+}
+
+.ledger-empty-box {
+  padding: var(--space-5) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.sample-khata-btn,
+.back-customers-btn {
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-3);
+  background-color: transparent;
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-btn);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.ledger-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-table th,
+.ledger-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--rule);
+  border-right: 3px double var(--rule);
+  text-align: left;
+}
+
+.ledger-table th:last-child,
+.ledger-table td:last-child {
+  border-right: none;
+}
+
+.ledger-table .num-col {
+  text-align: right;
+  font-family: var(--font-serif);
+}
+
+.ledger-table .col-udhaar {
+  color: var(--udhaar);
+}
+
+.ledger-table .col-jama {
+  color: var(--jama);
+}
+
+.ledger-table tfoot td {
+  font-weight: 700;
+  border-bottom: 4px double var(--rule);
+}

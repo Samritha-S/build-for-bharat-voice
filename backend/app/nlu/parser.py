@@ -191,6 +191,13 @@ def _parse_single(
                 merged["amount"] = filled_amount
             if filled_name is not None:
                 merged["name"] = filled_name
+            missing_after: list[str] = []
+            if not merged.get("type"):
+                missing_after.append("type")
+            if not merged.get("amount"):
+                missing_after.append("amount")
+            if not merged.get("name"):
+                missing_after.append("name")
             return ParsedUtterance(
                 intent="FILL_SLOT",
                 slots={
@@ -198,7 +205,7 @@ def _parse_single(
                     "amount": merged.get("amount"),
                     "name": merged.get("name"),
                 },
-                missing=[],
+                missing=missing_after,
                 confidence=0.80,
                 normalized_text=norm,
             )

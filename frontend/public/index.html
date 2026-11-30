@@ -1,82 +1,180 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-locale="en-IN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Build for Bharat — Voice Assistant</title>
-    <link rel="stylesheet" href="styles.css" />
+    <title>Voice Khata</title>
+    <link rel="stylesheet" href="/css/tokens.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/cover.css" />
+    <link rel="stylesheet" href="/css/slip.css" />
+    <link rel="stylesheet" href="/css/ledger.css" />
+    <link rel="stylesheet" href="/css/motion.css" />
   </head>
   <body>
-    <main class="container">
-      <header class="header">
-        <h1>Voice Assistant</h1>
-        <p class="subtitle">Tap the microphone and speak in your preferred language</p>
+    <div class="khata-book" id="khata-book" data-mobile-tab="bolo">
+      <!-- Top cloth spine band: wordmark left, language tabs right -->
+      <header class="spine-band">
+        <div class="brand-group">
+          <h1 class="wordmark" id="app-title">Voice Khata</h1>
+          <p class="tagline" id="app-tagline">Speak. It gets written.</p>
+        </div>
+
+        <nav class="lang-tabs" role="tablist" aria-label="Language">
+          <button
+            type="button"
+            role="tab"
+            class="lang-tab is-active"
+            data-lang="en-IN"
+            aria-selected="true"
+          >
+            English
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="lang-tab"
+            data-lang="hi-IN"
+            aria-selected="false"
+          >
+            हिन्दी
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="lang-tab"
+            data-lang="ta-IN"
+            aria-selected="false"
+          >
+            தமிழ்
+          </button>
+        </nav>
       </header>
 
-      <!-- Language switcher: English (en-IN), Hindi (hi-IN), Tamil (ta-IN) -->
-      <section class="language-switcher" aria-label="Language selection">
-        <button type="button" class="lang-btn active" data-lang="en-IN">
-          English (en-IN)
-        </button>
-        <button type="button" class="lang-btn" data-lang="hi-IN">
-          हिन्दी (hi-IN)
-        </button>
-        <button type="button" class="lang-btn" data-lang="ta-IN">
-          தமிழ் (ta-IN)
-        </button>
-      </section>
+      <!-- Polite live region for screen reader announcements -->
+      <div
+        id="live-announcer"
+        class="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      ></div>
 
-      <!-- Large primary microphone button -->
-      <section class="mic-section">
+      <!-- Main two-page spread: left cloth voice desk, right paper ledger -->
+      <main class="book-spread">
+        <!-- Left page: dark cloth voice desk -->
+        <section
+          class="voice-desk"
+          id="panel-bolo"
+          aria-labelledby="app-title"
+        >
+          <div class="seal-stage">
+            <button
+              type="button"
+              id="seal-btn"
+              class="brass-seal"
+              data-state="idle"
+              aria-label="Tap and speak"
+              aria-pressed="false"
+            >
+              <svg
+                class="seal-glyph"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <line x1="12" x2="12" y1="19" y2="22" />
+              </svg>
+              <span class="seal-spinner" aria-hidden="true"></span>
+            </button>
+            <p class="seal-label" id="seal-label">Tap and speak</p>
+          </div>
+
+          <!-- Ruled writing line on a paper strip under the seal -->
+          <div class="writing-strip" id="writing-strip">
+            <p class="writing-line" id="writing-line"></p>
+          </div>
+
+          <!-- Status / notice / error banner -->
+          <p class="voice-notice is-hidden" id="voice-notice"></p>
+          <p class="voice-error is-hidden" id="voice-error" role="alert"></p>
+
+          <!-- Parchi (confirmation slip) and Answer display container -->
+          <div class="parchi-slot" id="parchi-slot"></div>
+
+          <!-- Stamp overlay for "Saved" -->
+          <div class="stamp-box is-hidden" id="stamp-box" aria-hidden="true">
+            <span class="stamp-text" id="stamp-text">Saved</span>
+          </div>
+
+          <!-- Typed fallback form -->
+          <form class="typed-form" id="typed-form" novalidate>
+            <input
+              type="text"
+              id="typed-input"
+              class="typed-input"
+              maxlength="300"
+              autocomplete="off"
+              placeholder="Ramesh 200 udhaar"
+              aria-label="Type an entry"
+            />
+            <button type="submit" id="typed-submit" class="typed-submit">
+              Interpret
+            </button>
+          </form>
+
+          <!-- Static pencilled example notes ("Try saying") -->
+          <aside class="try-notes" id="try-notes">
+            <h2 class="try-heading" id="try-heading">Try saying</h2>
+            <ul class="try-list">
+              <li id="try-ex-1">"Ramesh ko 200 udhaar"</li>
+              <li id="try-ex-2">"Sunita paid 150"</li>
+              <li id="try-ex-3">"How much does Ramesh owe?"</li>
+            </ul>
+          </aside>
+        </section>
+
+        <!-- Right page: yellowed khata paper ledger -->
+        <section
+          class="ledger-page"
+          id="panel-khata"
+          aria-label="Khata ledger"
+        >
+          <div id="ledger-root" class="ledger-root"></div>
+        </section>
+      </main>
+
+      <!-- Mobile bottom tab bar (Bolo | Khata) -->
+      <nav class="mobile-tabs" role="tablist" aria-label="Book section">
         <button
           type="button"
-          id="mic-btn"
-          class="mic-btn"
-          aria-label="Start listening"
-          aria-pressed="false"
+          role="tab"
+          id="tab-btn-bolo"
+          class="mobile-tab is-active"
+          data-tab="bolo"
+          aria-selected="true"
         >
-          <svg
-            class="mic-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-            <line x1="12" x2="12" y1="19" y2="22" />
-          </svg>
+          Bolo
         </button>
-        <p id="status-text" class="status-text" role="status" aria-live="polite">
-          Tap the mic to speak
-        </p>
-      </section>
+        <button
+          type="button"
+          role="tab"
+          id="tab-btn-khata"
+          class="mobile-tab"
+          data-tab="khata"
+          aria-selected="false"
+        >
+          Khata
+        </button>
+      </nav>
+    </div>
 
-      <!-- Live transcript and backend reply panels -->
-      <section class="cards">
-        <div class="card">
-          <h2>You said</h2>
-          <p id="transcript-text" class="card-body placeholder">
-            Your live speech transcript will appear here...
-          </p>
-        </div>
-
-        <div class="card">
-          <h2>Reply</h2>
-          <p id="reply-text" class="card-body placeholder">
-            The spoken response will appear here...
-          </p>
-        </div>
-      </section>
-
-      <footer class="footer">
-        <small>Best experienced in Google Chrome on <code>http://localhost:3000</code></small>
-      </footer>
-    </main>
-
-    <script src="app.js"></script>
+    <script type="module" src="/js/app.js"></script>
   </body>
 </html>

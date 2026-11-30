@@ -1,0 +1,23 @@
+/**
+ * Motion and reduced-motion rules (css/motion.css).
+ */
+
+@keyframes spin-ring {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.brass-seal[data-state="busy"] .seal-spinner {
+  animation: spin-ring 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

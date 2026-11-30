@@ -1,0 +1,209 @@
+/**
+ * Parchi (confirmation slip), answer display, and stamp styling (css/slip.css).
+ */
+
+.parchi-slot {
+  width: 100%;
+}
+
+.parchi,
+.answer-slip {
+  width: 100%;
+  background-color: var(--slip);
+  color: var(--ink);
+  border-radius: var(--radius-paper);
+  padding: var(--space-4);
+  border: 1px solid var(--paper-shade);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.parchi-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.parchi-name-btn,
+.parchi-amount-btn,
+.parchi-type-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 1px dashed var(--ink-muted);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  padding: var(--space-1) 0;
+}
+
+.parchi-name {
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  line-height: 1.4;
+}
+
+.parchi-status-note {
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+}
+
+.candidate-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.candidate-btn {
+  min-height: var(--touch-min);
+  padding: var(--space-1) var(--space-3);
+  background-color: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-btn);
+  cursor: pointer;
+  font-size: var(--text-xs);
+}
+
+.parchi-amount-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-left: var(--space-3);
+  border-left: 4px solid var(--udhaar);
+}
+
+.parchi-amount-row[data-type="payment"] {
+  border-left-color: var(--jama);
+}
+
+.parchi-amount {
+  font-family: var(--font-serif);
+  font-size: var(--text-display);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.parchi-type-label {
+  font-family: var(--font-serif);
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--udhaar);
+}
+
+.parchi-amount-row[data-type="payment"] .parchi-type-label {
+  color: var(--jama);
+}
+
+.parchi-warning {
+  font-size: var(--text-xs);
+  color: var(--udhaar);
+  font-weight: 600;
+}
+
+.parchi-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.btn-save,
+.btn-cancel {
+  min-height: var(--btn-parchi-height);
+  border-radius: var(--radius-btn);
+  font-size: var(--text-base);
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0 var(--space-4);
+}
+
+.btn-save {
+  background-color: var(--ink);
+  color: var(--slip);
+  border: 2px solid var(--ink);
+}
+
+.btn-cancel {
+  background-color: transparent;
+  color: var(--ink);
+  border: 2px solid var(--ink);
+}
+
+.inline-edit-input {
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: var(--space-1) var(--space-2);
+  background-color: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-btn);
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+}
+
+/* Answer display (design.md 8.8 & task 3.7) */
+.answer-name {
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+}
+
+.answer-figure {
+  font-family: var(--font-serif);
+  font-size: var(--text-display);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  padding-bottom: var(--space-1);
+  border-bottom: 4px double var(--rule);
+}
+
+.answer-figure[data-kind="udhaar"] {
+  color: var(--udhaar);
+}
+
+.answer-figure[data-kind="jama"] {
+  color: var(--jama);
+}
+
+.answer-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  border-bottom: 4px double var(--rule);
+  padding-bottom: var(--space-2);
+}
+
+.answer-stat-label {
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+}
+
+.answer-stat-val {
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-link-btn {
+  align-self: flex-start;
+  min-height: var(--touch-min);
+  background: transparent;
+  border: none;
+  color: var(--ink);
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: var(--text-base);
+}
+
+/* Double-bordered rectangular stamp (design.md 8.4) */
+.stamp-box {
+  padding: var(--space-1) var(--space-3);
+  border: 3px double var(--rule);
+  border-radius: var(--radius-paper);
+  color: var(--rule);
+  background-color: var(--slip);
+  font-family: var(--font-serif);
+  font-size: var(--text-md);
+  font-weight: 700;
+}
