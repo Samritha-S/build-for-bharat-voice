@@ -42,6 +42,15 @@
   outline-offset: 4px;
 }
 
+.brass-seal[data-state="speaking"] {
+  outline: 3px dashed var(--brass);
+  outline-offset: 4px;
+}
+
+.brass-seal[data-state="paused"] {
+  opacity: 0.82;
+}
+
 .brass-seal[data-state="disabled"] {
   opacity: 0.55;
 }
@@ -60,10 +69,12 @@
   border-radius: var(--radius-seal);
 }
 
+.brass-seal[data-state="thinking"] .seal-glyph,
 .brass-seal[data-state="busy"] .seal-glyph {
   display: none;
 }
 
+.brass-seal[data-state="thinking"] .seal-spinner,
 .brass-seal[data-state="busy"] .seal-spinner {
   display: inline-block;
 }
@@ -115,6 +126,25 @@
   border-left: 4px solid var(--rule);
   border-radius: var(--radius-paper);
   font-size: var(--text-xs);
+}
+
+.typed-fallback-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.prefer-type-link {
+  min-height: var(--touch-min);
+  background: transparent;
+  border: none;
+  color: var(--paper);
+  text-decoration: underline;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  padding: var(--space-1) 0;
 }
 
 .typed-form {

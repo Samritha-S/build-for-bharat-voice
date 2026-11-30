@@ -688,6 +688,49 @@ function createAnswerView(initialAnswer) {
     countEl.className = "parchi-status-note";
     countEl.textContent = t("today_entries", { entries: initialAnswer.entries });
     box.appendChild(countEl);
+  } else if (initialAnswer.kind === "top_owed") {
+    const heading = document.createElement("p");
+    heading.className = "answer-name";
+    heading.textContent = t("top_owed_heading");
+    box.appendChild(heading);
+
+    const custs = initialAnswer.customers || [];
+    if (custs.length === 0) {
+      const emptyEl = document.createElement("p");
+      emptyEl.className = "parchi-status-note";
+      emptyEl.textContent = initialAnswer.spoken;
+      box.appendChild(emptyEl);
+    } else {
+      const listEl = document.createElement("div");
+      listEl.className = "candidate-list";
+      custs.forEach((c, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "candidate-btn";
+        btn.textContent = `${idx + 1}. ${c.display_name}, ${formatRupees(c.balance)}`;
+        btn.addEventListener("click", () => {
+          openCustomerLedger(c.id);
+        });
+        listEl.appendChild(btn);
+      });
+      box.appendChild(listEl);
+    }
+  } else if (initialAnswer.kind === "total_owed") {
+    const heading = document.createElement("p");
+    heading.className = "answer-name";
+    heading.textContent = t("total_baaki");
+    box.appendChild(heading);
+
+    const figEl = document.createElement("p");
+    figEl.className = "answer-figure";
+    figEl.dataset.kind = "udhaar";
+    figEl.textContent = formatRupees(initialAnswer.totalBaaki);
+    box.appendChild(figEl);
+
+    const spokenEl = document.createElement("p");
+    spokenEl.className = "parchi-status-note";
+    spokenEl.textContent = initialAnswer.spoken;
+    box.appendChild(spokenEl);
   } else {
     const msgEl = document.createElement("p");
     msgEl.className = "answer-name";

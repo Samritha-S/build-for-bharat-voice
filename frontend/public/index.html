@@ -114,21 +114,31 @@
             <span class="stamp-text" id="stamp-text">Saved</span>
           </div>
 
-          <!-- Typed fallback form -->
-          <form class="typed-form" id="typed-form" novalidate>
-            <input
-              type="text"
-              id="typed-input"
-              class="typed-input"
-              maxlength="300"
-              autocomplete="off"
-              placeholder="Ramesh 200 udhaar"
-              aria-label="Type an entry"
-            />
-            <button type="submit" id="typed-submit" class="typed-submit">
-              Interpret
+          <!-- Typed fallback behind a secondary text link (Addendum 3.4 & R23.2) -->
+          <div class="typed-fallback-wrap">
+            <button
+              type="button"
+              id="prefer-type-btn"
+              class="prefer-type-link"
+              aria-expanded="false"
+            >
+              Prefer to type?
             </button>
-          </form>
+            <form class="typed-form is-hidden" id="typed-form" novalidate>
+              <input
+                type="text"
+                id="typed-input"
+                class="typed-input"
+                maxlength="300"
+                autocomplete="off"
+                placeholder="Ramesh 200 credit"
+                aria-label="Type an entry"
+              />
+              <button type="submit" id="typed-submit" class="typed-submit">
+                Interpret
+              </button>
+            </form>
+          </div>
 
           <!-- Static pencilled example notes ("Try saying") -->
           <aside class="try-notes" id="try-notes">

@@ -128,14 +128,14 @@
 }
 
 .btn-type-udhaar {
-  background-color: var(--udhaar);
-  color: var(--slip);
+  background-color: transparent;
+  color: var(--udhaar);
   border: 2px solid var(--udhaar);
 }
 
 .btn-type-jama {
-  background-color: var(--jama);
-  color: var(--slip);
+  background-color: transparent;
+  color: var(--jama);
   border: 2px solid var(--jama);
 }
 

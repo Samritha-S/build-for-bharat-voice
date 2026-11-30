@@ -2,27 +2,45 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
 
 LanguageCode = Literal["en-IN", "hi-IN", "ta-IN"]
 EntryType = Literal["credit", "payment"]
-ExpectingMode = Literal["command", "confirm", "slot"]
+ExpectingMode = Literal[
+    "command",
+    "confirm",
+    "slot",
+    "slot_type",
+    "slot_amount",
+    "slot_name",
+    "choose",
+    "large_confirm",
+]
 IntentType = Literal[
     "ADD_CREDIT",
     "ADD_PAYMENT",
     "ADD_PENDING",
     "QUERY_BALANCE",
     "QUERY_TODAY",
+    "QUERY_TOP_OWED",
+    "QUERY_TOTAL_OWED",
+    "SHOW_CUSTOMER",
     "UNDO",
     "YES",
     "NO",
     "FILL_SLOT",
+    "CORRECT",
+    "CHOOSE",
+    "CONFIRM_LARGE",
+    "SWITCH_LANGUAGE",
+    "STOP",
+    "BACK",
     "UNKNOWN",
 ]
 
 
 class PendingSlots(BaseModel):
-    """Partly filled entry passed back when expecting == 'slot'."""
+    """Partly filled entry passed back when expecting is a slot mode."""
 
     type: EntryType | None = None
     amount: int | None = Field(default=None, ge=1, le=10_000_000)
@@ -62,6 +80,21 @@ class SlotsOut(BaseModel):
     type: EntryType | None = None
     amount: int | None = None
     name: str | None = None
+    index: int | None = None
+    language: LanguageCode | None = None
+
+    @model_serializer
+    def _serialize(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "type": self.type,
+            "amount": self.amount,
+            "name": self.name,
+        }
+        if self.index is not None:
+            out["index"] = self.index
+        if self.language is not None:
+            out["language"] = self.language
+        return out
 
 
 class VoiceInterpretResponse(BaseModel):

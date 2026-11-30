@@ -19,8 +19,10 @@ from app.services.customers import list_customer_candidates
 from app.services.ledger import (
     get_customer_balance,
     get_customer_last_entry_at,
+    get_customer_ledger,
     get_latest_active_entry,
     get_today_summary,
+    list_customers_with_balances,
 )
 from fastapi import APIRouter
 
@@ -126,11 +128,13 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
     amount_int = int(amount_val) if amount_val is not None else None
     type_val = parsed.slots.get("type")
     type_str = str(type_val) if type_val in ("credit", "payment") else None
+    index_val = parsed.slots.get("index")
+    index_int = int(index_val) if index_val is not None else None
+    lang_val = parsed.slots.get("language")
+    lang_str = str(lang_val) if lang_val in ("en-IN", "hi-IN", "ta-IN") else None
     confidence = parsed.confidence
 
     with get_db() as conn:
-        # When the pure parser returned UNKNOWN (no amount, no type, no query/undo keyword),
-        # check whether a candidate name matches an existing or near customer (Item 1).
         if (
             intent == "UNKNOWN"
             and payload.expecting == "command"
@@ -190,6 +194,41 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
                 result = {
                     "candidates": [c.model_dump() for c in candidates_out],
                 }
+        elif intent == "SHOW_CUSTOMER":
+            if match.status == "existing" and match.customer_id is not None:
+                detail = get_customer_ledger(conn, match.customer_id)
+                if detail is not None:
+                    entries_list = detail.get("entries", [])
+                    result = {
+                        "customer_id": detail["id"],
+                        "display_name": detail["display_name"],
+                        "balance": detail["balance"],
+                        "entries": entries_list,
+                        "last_entries": list(reversed(entries_list[-3:])),
+                    }
+            elif candidates_out:
+                result = {
+                    "candidates": [c.model_dump() for c in candidates_out],
+                }
+        elif intent == "QUERY_TOP_OWED":
+            listing = list_customers_with_balances(conn)
+            top_three = [c for c in listing["customers"] if c["balance"] > 0][:3]
+            result = {
+                "customers": [
+                    {
+                        "id": c["id"],
+                        "display_name": c["display_name"],
+                        "balance": c["balance"],
+                    }
+                    for c in top_three
+                ]
+            }
+        elif intent == "QUERY_TOTAL_OWED":
+            listing = list_customers_with_balances(conn)
+            result = {
+                "total_baaki": listing["total_baaki"],
+                "customers": len(listing["customers"]),
+            }
         elif intent == "QUERY_TODAY":
             result = get_today_summary(conn)
         elif intent == "UNDO":
@@ -197,7 +236,13 @@ def interpret_voice(payload: VoiceInterpretRequest) -> VoiceInterpretResponse:
 
     return VoiceInterpretResponse(
         intent=intent,  # type: ignore[arg-type]
-        slots=SlotsOut(type=type_str, amount=amount_int, name=name_str),  # type: ignore[arg-type]
+        slots=SlotsOut(
+            type=type_str,  # type: ignore[arg-type]
+            amount=amount_int,
+            name=name_str,
+            index=index_int,
+            language=lang_str,  # type: ignore[arg-type]
+        ),
         missing=missing,
         customer=customer_out,
         result=result,

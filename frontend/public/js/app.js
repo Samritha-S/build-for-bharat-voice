@@ -14,6 +14,7 @@ import {
   setMobileTab,
   subscribe,
   switchLanguage,
+  toggleTypedBox,
 } from "./state.js";
 import { initLedger } from "./ui/ledger.js";
 import { initSeal } from "./ui/seal.js";
@@ -30,6 +31,8 @@ function syncStaticCopy(st) {
   const ex3 = document.getElementById("try-ex-3");
   const typedInput = document.getElementById("typed-input");
   const typedSubmit = document.getElementById("typed-submit");
+  const typedForm = document.getElementById("typed-form");
+  const preferTypeBtn = document.getElementById("prefer-type-btn");
   const tabBolo = document.getElementById("tab-btn-bolo");
   const tabKhata = document.getElementById("tab-btn-khata");
 
@@ -41,6 +44,16 @@ function syncStaticCopy(st) {
   if (ex3) ex3.textContent = t("example_3");
   if (typedInput) typedInput.placeholder = t("type_placeholder");
   if (typedSubmit) typedSubmit.textContent = t("type_submit");
+  if (preferTypeBtn) {
+    preferTypeBtn.textContent = t("prefer_to_type");
+    preferTypeBtn.setAttribute(
+      "aria-expanded",
+      st.showTypedBox ? "true" : "false"
+    );
+  }
+  if (typedForm) {
+    typedForm.classList.toggle("is-hidden", !st.showTypedBox);
+  }
   if (tabBolo) tabBolo.textContent = t("tab_bolo");
   if (tabKhata) tabKhata.textContent = t("tab_khata");
 
@@ -116,9 +129,18 @@ function wireInteractions() {
     });
   });
 
-  // Typed fallback form
+  // Secondary "Prefer to type?" toggle and typed fallback form
+  const preferTypeBtn = document.getElementById("prefer-type-btn");
   const typedForm = document.getElementById("typed-form");
   const typedInput = document.getElementById("typed-input");
+  if (preferTypeBtn) {
+    preferTypeBtn.addEventListener("click", () => {
+      toggleTypedBox();
+      if (!typedForm?.classList.contains("is-hidden")) {
+        typedInput?.focus();
+      }
+    });
+  }
   if (typedForm && typedInput) {
     typedForm.addEventListener("submit", (e) => {
       e.preventDefault();

@@ -1,22 +1,31 @@
 /**
  * Browser speech recognition and speech synthesis wrapper (speech.js).
  *
- * - SpeechRecognition with interimResults=true, maxAlternatives=3, continuous=false
- * - 8-second silence timeout when no speech is detected
- * - Maps recognition error codes to locale message keys
- * - Voice selection for speechSynthesis (exact lang match, then primary subtag)
- * - Re-checks available voices on `voiceschanged`
- * - Calls `speechSynthesis.cancel()` before speaking any new utterance
- * - Emits a one-time notice per language if no matching TTS voice is installed
+ * Implements the session guards in specs/voice-first-addendum.md section 3.1:
+ * - Never calls `recognition.start()` while an instance is already running;
+ *   waits for the previous instance's `end` event first.
+ * - Never listens while speaking (`speakText` stops listening before speaking).
+ * - Speech watchdog timer (80 ms per char, max 8 s) for the Chrome utterance
+ *   `end`-event bug.
+ * - 8-second per-turn silence timeout.
+ * - Voice selection for speechSynthesis with primary-subtag fallback and
+ *   one-time missing-voice notice per language.
  */
 
 const SILENCE_TIMEOUT_MS = 8_000;
+const WATCHDOG_MS_PER_CHAR = 80;
+const WATCHDOG_MIN_MS = 1_200;
+const WATCHDOG_MAX_MS = 8_000;
 
 const SpeechRecognitionCtor =
   window.SpeechRecognition || window.webkitSpeechRecognition || null;
 
 let activeRecognition = null;
+let recognitionRunning = false;
+let pendingStartOptions = null;
 let silenceTimerId = null;
+let speechWatchdogId = null;
+let currentlySpeaking = false;
 let availableVoices = [];
 const warnedMissingVoiceLangs = new Set();
 
@@ -44,9 +53,6 @@ function normalizeLangTag(tag) {
     .toLowerCase();
 }
 
-/**
- * Find the best installed speechSynthesis voice for a BCP-47 language tag.
- */
 export function selectVoiceForLanguage(language) {
   refreshVoices();
   if (!availableVoices.length) {
@@ -68,13 +74,25 @@ export function selectVoiceForLanguage(language) {
   return subtag || null;
 }
 
+function clearSpeechWatchdog() {
+  if (speechWatchdogId !== null) {
+    window.clearTimeout(speechWatchdogId);
+    speechWatchdogId = null;
+  }
+}
+
 export function cancelSpeech() {
+  clearSpeechWatchdog();
+  currentlySpeaking = false;
   if ("speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
 }
 
 export function isSpeaking() {
+  if (currentlySpeaking) {
+    return true;
+  }
   if (!("speechSynthesis" in window)) {
     return false;
   }
@@ -82,13 +100,13 @@ export function isSpeaking() {
 }
 
 /**
- * Speak text in the given language.
+ * Speak text in the given language with a watchdog timer.
  *
- * - Cancels any current speech first.
- * - If no matching voice is installed for `language`, runs in text-only reply mode,
- *   calls `onMissingVoice(language)` once per language, and invokes `onEnd()` shortly after.
+ * - Stops any open microphone first so the app never listens while speaking.
+ * - Starts a watchdog timer (80 ms/char, max 8 s) in case Chrome drops the `end` event.
  */
-export function speakText(text, language, { onEnd, onMissingVoice } = {}) {
+export function speakText(text, language, { onStart, onEnd, onMissingVoice } = {}) {
+  stopListening();
   cancelSpeech();
 
   if (!text || !("speechSynthesis" in window)) {
@@ -120,8 +138,25 @@ export function speakText(text, language, { onEnd, onMissingVoice } = {}) {
       return;
     }
     finished = true;
+    currentlySpeaking = false;
+    clearSpeechWatchdog();
     onEnd?.();
   };
+
+  const watchdogMs = Math.min(
+    WATCHDOG_MAX_MS,
+    Math.max(WATCHDOG_MIN_MS, String(text).length * WATCHDOG_MS_PER_CHAR)
+  );
+  speechWatchdogId = window.setTimeout(() => {
+    speechWatchdogId = null;
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    finishOnce();
+  }, watchdogMs);
+
+  currentlySpeaking = true;
+  onStart?.();
 
   utterance.addEventListener("end", finishOnce);
   utterance.addEventListener("error", finishOnce);
@@ -154,6 +189,7 @@ function mapRecognitionError(errorCode) {
 }
 
 export function stopListening() {
+  pendingStartOptions = null;
   clearSilenceTimer();
   if (activeRecognition) {
     const rec = activeRecognition;
@@ -166,27 +202,12 @@ export function stopListening() {
   }
 }
 
-/**
- * Start a single-utterance SpeechRecognition session.
- */
-export function startListening({
-  language,
-  onStart,
-  onInterim,
-  onFinal,
-  onError,
-  onEnd,
-}) {
-  if (!SpeechRecognitionCtor) {
-    onError?.("no_chrome");
-    return false;
-  }
-
-  stopListening();
-  cancelSpeech();
+function launchRecognitionInstance(options) {
+  const { language, onStart, onInterim, onFinal, onError, onEnd } = options;
 
   const recognition = new SpeechRecognitionCtor();
   activeRecognition = recognition;
+  recognitionRunning = true;
   recognition.lang = language;
   recognition.interimResults = true;
   recognition.maxAlternatives = 3;
@@ -268,8 +289,18 @@ export function startListening({
 
   recognition.addEventListener("end", () => {
     clearSilenceTimer();
+    recognitionRunning = false;
     if (activeRecognition === recognition) {
       activeRecognition = null;
+    }
+
+    // If a new startListening was queued while the old instance was shutting down,
+    // launch it now after `end` has fired.
+    if (pendingStartOptions) {
+      const nextOpts = pendingStartOptions;
+      pendingStartOptions = null;
+      launchRecognitionInstance(nextOpts);
+      return;
     }
 
     if (!errorDelivered && !finalDelivered) {
@@ -288,8 +319,38 @@ export function startListening({
     return true;
   } catch {
     clearSilenceTimer();
+    recognitionRunning = false;
     activeRecognition = null;
     onError?.("mic_blocked");
     return false;
   }
+}
+
+/**
+ * Start a single-utterance SpeechRecognition session.
+ * Never calls `recognition.start()` while another instance is still running.
+ */
+export function startListening(options) {
+  if (!SpeechRecognitionCtor) {
+    options?.onError?.("no_chrome");
+    return false;
+  }
+
+  cancelSpeech();
+
+  if (recognitionRunning) {
+    pendingStartOptions = options;
+    if (activeRecognition) {
+      const rec = activeRecognition;
+      activeRecognition = null;
+      try {
+        rec.stop();
+      } catch {
+        // Wait for end event
+      }
+    }
+    return true;
+  }
+
+  return launchRecognitionInstance(options);
 }

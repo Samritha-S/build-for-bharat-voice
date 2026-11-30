@@ -76,6 +76,53 @@ PARSER_CASES: list[tuple[str, str, str, str, str | None, int | None, list[str]]]
     ("hi-IN", "सुनीता ने 150 जमाई", "command", "ADD_PAYMENT", "सुनीता", 150, []),
     ("ta-IN", "ரமேஷ் 200 கடனா", "command", "ADD_CREDIT", "ரமேஷ்", 200, []),
     ("ta-IN", "சுனிதா 300 கடன", "command", "ADD_CREDIT", "சுனிதா", 300, []),
+
+    # --- Phase 3C voice-first addendum rows (28 new rows across en, hi, ta) ---
+    # Corrections at confirm step (R18)
+    ("en-IN", "no, 300", "confirm", "CORRECT", None, 300, []),
+    ("en-IN", "no, Rakesh", "confirm", "CORRECT", "Rakesh", None, []),
+    ("en-IN", "change amount to 300", "confirm", "CORRECT", None, 300, []),
+    ("en-IN", "credit nahi, payment", "confirm", "CORRECT", None, None, []),
+    ("hi-IN", "nahi 300", "confirm", "CORRECT", None, 300, []),
+    ("hi-IN", "nahi Rakesh", "confirm", "CORRECT", "Rakesh", None, []),
+    ("hi-IN", "naam Rakesh", "confirm", "CORRECT", "Rakesh", None, []),
+    ("hi-IN", "उधार नहीं पेमेंट", "confirm", "CORRECT", None, None, []),
+    ("ta-IN", "இல்லை 300", "confirm", "CORRECT", None, 300, []),
+    ("ta-IN", "பெயர் ரமேஷ் மாற்று", "confirm", "CORRECT", "ரமேஷ்", None, []),
+
+    # Choose between customers (R19)
+    ("en-IN", "two", "choose", "CHOOSE", None, 2, []),
+    ("en-IN", "first", "choose", "CHOOSE", None, None, []),
+    ("hi-IN", "doosra", "choose", "CHOOSE", None, None, []),
+    ("ta-IN", "இரண்டாவது", "choose", "CHOOSE", None, None, []),
+
+    # Large amount confirm (R20)
+    ("en-IN", "confirm", "large_confirm", "CONFIRM_LARGE", None, None, []),
+    ("hi-IN", "pakka", "large_confirm", "CONFIRM_LARGE", None, None, []),
+    ("hi-IN", "पक्का", "large_confirm", "CONFIRM_LARGE", None, None, []),
+    ("ta-IN", "உறுதி", "large_confirm", "CONFIRM_LARGE", None, None, []),
+
+    # Navigation and extra queries (R21)
+    ("en-IN", "Show Ramesh's khata", "command", "SHOW_CUSTOMER", "Ramesh", None, []),
+    ("hi-IN", "Ramesh ka khata dikhao", "command", "SHOW_CUSTOMER", "Ramesh", None, []),
+    ("ta-IN", "ரமேஷ் கணக்கு காட்டு", "command", "SHOW_CUSTOMER", "ரமேஷ்", None, []),
+    ("en-IN", "who owes the most", "command", "QUERY_TOP_OWED", None, None, []),
+    ("hi-IN", "sabse zyada baaki kiska", "command", "QUERY_TOP_OWED", None, None, []),
+    ("ta-IN", "யாருக்கு அதிக பாக்கி", "command", "QUERY_TOP_OWED", None, None, []),
+    ("en-IN", "total baaki", "command", "QUERY_TOTAL_OWED", None, None, []),
+    ("en-IN", "total owed", "command", "QUERY_TOTAL_OWED", None, None, []),
+    ("ta-IN", "மொத்த பாக்கி", "command", "QUERY_TOTAL_OWED", None, None, []),
+    ("en-IN", "back", "command", "BACK", None, None, []),
+    ("hi-IN", "wapas", "command", "BACK", None, None, []),
+    ("ta-IN", "பின்னால்", "command", "BACK", None, None, []),
+
+    # Language switch & session stop (R16.3, R22)
+    ("en-IN", "Tamil", "command", "SWITCH_LANGUAGE", None, None, []),
+    ("hi-IN", "हिन्दी", "command", "SWITCH_LANGUAGE", None, None, []),
+    ("ta-IN", "English", "confirm", "SWITCH_LANGUAGE", None, None, []),
+    ("en-IN", "stop", "command", "STOP", None, None, []),
+    ("hi-IN", "bas", "confirm", "STOP", None, None, []),
+    ("ta-IN", "போதும்", "command", "STOP", None, None, []),
 ]
 
 
@@ -162,3 +209,31 @@ def test_split_glued_tokens_and_leave_nonsense_unsplit() -> None:
     assert split_glued_tokens(["शाहजमल"], "hi-IN") == ["शाहजमल"]
     res_nonsense = parse_utterance("शाहजमल", language="hi-IN")
     assert res_nonsense.intent == "UNKNOWN"
+
+
+def test_slot_type_number_shortcuts_and_choose_index() -> None:
+    pending = {"type": None, "amount": 200, "name": "Ramesh"}
+
+    for word in ("one", "ek", "ஒன்று", "pehla", "first"):
+        res_c = parse_utterance(word, language="en-IN", expecting="slot_type", pending=pending)
+        assert res_c.intent == "FILL_SLOT"
+        assert res_c.slots["type"] == "credit"
+        assert res_c.slots["amount"] == 200
+
+    for word in ("two", "do", "இரண்டு", "doosra", "second", "payment"):
+        res_p = parse_utterance(word, language="en-IN", expecting="slot_type", pending=pending)
+        assert res_p.intent == "FILL_SLOT"
+        assert res_p.slots["type"] == "payment"
+        assert res_p.slots["amount"] == 200
+
+    res_choose = parse_utterance("இரண்டாவது", language="ta-IN", expecting="choose")
+    assert res_choose.intent == "CHOOSE"
+    assert res_choose.slots["index"] == 2
+
+    res_lang = parse_utterance("தமிழ்", language="en-IN", expecting="command")
+    assert res_lang.intent == "SWITCH_LANGUAGE"
+    assert res_lang.slots["language"] == "ta-IN"
+
+    res_corr = parse_utterance("credit nahi, payment", language="en-IN", expecting="confirm")
+    assert res_corr.intent == "CORRECT"
+    assert res_corr.slots["type"] == "payment"

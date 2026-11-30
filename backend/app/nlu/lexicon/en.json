@@ -5,25 +5,56 @@
   ],
   "payment_words": [
     "jama", "jamaa", "jamai", "jamayi", "जमा", "जमाई",
+    "payment", "पेमेंट", "பணம்", "வந்ததா",
     "diye", "diya", "दिए", "दिये", "दिया",
     "paid", "pay", "received", "receive", "returned", "settled",
     "வரவு", "வரவா", "varavu", "கொடுத்தார்", "கொடுத்தான்"
   ],
-  "balance_words": ["baaki", "baki", "balance", "owe", "owes", "pending", "due", "how much"],
+  "balance_words": ["baaki", "baki", "balance", "owe", "owes", "owed", "pending", "due", "how much"],
   "today_words": ["aaj", "today", "todays"],
   "total_words": ["total", "summary"],
-  "undo_words": ["undo", "cancel", "remove", "delete", "revert"],
-  "yes_words": ["yes", "yeah", "yep", "yup", "ok", "okay", "sure", "confirm", "save", "haan", "ji"],
-  "no_words": ["no", "nope", "nah", "cancel", "dont", "nahi"],
+  "undo_words": ["undo", "remove", "delete", "revert"],
+  "yes_words": ["yes", "yeah", "yep", "yup", "ok", "okay", "sure", "save", "haan", "ji"],
+  "no_words": ["no", "nope", "nah", "cancel", "dont", "not", "nahi", "नहीं", "இல்லை"],
   "currency_words": ["rupees", "rupee", "rupaye", "rupaiye", "rupaya", "rs", "₹", "inr"],
   "stop_words": [
-    "add", "for", "to", "from", "please", "the", "a", "an", "of", "in", "on",
+    "add", "for", "to", "from", "please", "the", "a", "an", "of", "in", "on", "s",
     "last", "entry", "record", "how", "much", "does", "is", "are", "i", "me", "my",
+    "khata", "ledger", "account", "खाता", "கணக்கு",
     "ko", "ne", "ka", "ki", "ke", "se"
   ],
   "honorifics": [
     "bhai", "bhaiya", "ji", "anna", "akka", "sir", "madam", "uncle", "aunty", "mama", "chacha"
   ],
   "particles_giver_is_customer": ["paid", "ne"],
-  "particles_giver_is_shop": ["ko"]
+  "particles_giver_is_shop": ["ko"],
+  "stop_words_session": [
+    "stop", "bas", "band", "done", "finish", "quit", "बस", "बंद", "போதும்", "நிறுத்து"
+  ],
+  "choose_words": ["choose", "option", "number", "नंबर", "எண்"],
+  "ordinal_words": [
+    "first", "second", "third", "one", "two", "three",
+    "pehla", "pehli", "doosra", "doosri", "dusra", "teesra", "ek", "do", "teen",
+    "पहला", "पहली", "दूसरा", "दूसरी", "तीसरा", "एक", "दो", "तीन",
+    "முதல்", "முதலாவது", "இரண்டாவது", "மூன்றாவது", "ஒன்று", "இரண்டு", "மூன்று"
+  ],
+  "large_confirm_words": ["confirm", "confirmed", "pakka", "पक्का", "உறுதி", "urudhi"],
+  "language_names": [
+    "english", "अंग्रेजी", "अंग्रेज़ी", "ஆங்கிலம்",
+    "hindi", "हिन्दी", "हिंदी", "ஹிந்தி", "இந்தி",
+    "tamil", "தமிழ்", "तमिल"
+  ],
+  "show_words": [
+    "show", "open", "dikhao", "dikha", "kholo", "दिखाओ", "दिखा", "खोलो", "காட்டு", "திற"
+  ],
+  "top_owed_words": [
+    "most", "highest", "top", "who", "zyada", "jyada", "sabse", "kiska",
+    "ज्यादा", "ज़्यादा", "सबसे", "किसका", "அதிக", "அதிகம்", "யார்", "யாருக்கு"
+  ],
+  "total_owed_words": ["total", "कुल", "मोटा", "टोटल", "மொத்தம்", "மொத்த"],
+  "back_words": ["back", "return", "wapas", "waapas", "वापस", "பின்னால்", "திரும்பு"],
+  "correction_words": [
+    "change", "correct", "badlo", "badal", "बदलो", "बदल",
+    "naam", "name", "नाम", "amount", "रकम", "மாற்று", "பெயர்", "தொகை"
+  ]
 }

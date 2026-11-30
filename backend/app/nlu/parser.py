@@ -11,6 +11,37 @@ from app.nlu.numbers import select_amount
 _SELF_PRONOUNS = {"i", "me", "my", "main", "मैं", "நான்"}
 _AMBIGUOUS_UDHAR_TOKEN = "उधर"
 
+_LANG_TOKEN_MAP: dict[str, str] = {
+    "english": "en-IN",
+    "अंग्रेजी": "en-IN",
+    "अंग्रेज़ी": "en-IN",
+    "ஆங்கிலம்": "en-IN",
+    "hindi": "hi-IN",
+    "हिन्दी": "hi-IN",
+    "हिंदी": "hi-IN",
+    "ஹிந்தி": "hi-IN",
+    "இந்தி": "hi-IN",
+    "tamil": "ta-IN",
+    "தமிழ்": "ta-IN",
+    "तमिल": "ta-IN",
+}
+
+_ORDINAL_1 = {
+    "1", "one", "first", "ek", "pehla", "pehli",
+    "एक", "पहला", "पहली",
+    "ஒன்று", "ஒரு", "ஒண்ணு", "முதல்", "முதலாவது",
+}
+_ORDINAL_2 = {
+    "2", "two", "second", "do", "doosra", "doosri", "dusra",
+    "दो", "दूसरा", "दूसरी",
+    "இரண்டு", "ரெண்டு", "இரண்டாவது",
+}
+_ORDINAL_3 = {
+    "3", "three", "third", "teen", "teesra", "teesri",
+    "तीन", "तीसरा", "तीसरी",
+    "மூன்று", "மூணு", "மூன்றாவது",
+}
+
 
 @dataclass(frozen=True)
 class ParsedUtterance:
@@ -89,7 +120,6 @@ def split_glued_tokens(tokens: list[str], language: str = "en-IN") -> list[str]:
             if len(anchor) >= len(tok):
                 continue
 
-            # Check prefix match: tok == anchor + rem
             if tok.startswith(anchor):
                 rem = tok[len(anchor) :]
                 if (
@@ -100,7 +130,6 @@ def split_glued_tokens(tokens: list[str], language: str = "en-IN") -> list[str]:
                     split_pair = (anchor, rem)
                     break
 
-            # Check suffix match: tok == rem + anchor
             if tok.endswith(anchor):
                 rem = tok[: len(tok) - len(anchor)]
                 if (
@@ -173,6 +202,31 @@ def _find_fuzzy_type_matches(
     return fuzzy_credit, fuzzy_payment, matched_indices
 
 
+def _detect_ordinal_index(token_set: set[str]) -> int | None:
+    if token_set & _ORDINAL_1:
+        return 1
+    if token_set & _ORDINAL_2:
+        return 2
+    if token_set & _ORDINAL_3:
+        return 3
+    return None
+
+
+def _resolve_last_type_token(
+    tokens: list[str],
+    strict_credit_words: set[str],
+    payment_words: set[str],
+) -> str | None:
+    """Return the last type keyword mentioned in `tokens` (for 'credit nahi, payment')."""
+    last_type: str | None = None
+    for tok in tokens:
+        if tok in payment_words:
+            last_type = "payment"
+        elif tok in strict_credit_words:
+            last_type = "credit"
+    return last_type
+
+
 def _parse_single(
     text: str,
     language: str,
@@ -197,8 +251,111 @@ def _parse_single(
     kw = _build_keyword_sets(language)
     token_set = set(tokens)
 
-    # 1. Confirmation mode: check yes/no first (e.g. 'ji' / 'जी' means yes here).
-    if expecting == "confirm":
+    stop_session_words = kw.get("stop_words_session", set())
+    choose_words = kw.get("choose_words", set())
+    ordinal_words = kw.get("ordinal_words", set())
+    large_confirm_words = kw.get("large_confirm_words", set())
+    language_names = kw.get("language_names", set())
+    show_words = kw.get("show_words", set())
+    top_owed_words = kw.get("top_owed_words", set())
+    total_owed_words = kw.get("total_owed_words", kw["total_words"])
+    back_words = kw.get("back_words", set())
+    correction_words = kw.get("correction_words", set())
+
+    # 0A. Language switch by voice (R22.1: works at any time in any expecting mode)
+    matched_lang_tokens = token_set & set(_LANG_TOKEN_MAP)
+    if matched_lang_tokens and len(tokens) <= 3:
+        lang_tok = next(t for t in tokens if t in _LANG_TOKEN_MAP)
+        return ParsedUtterance(
+            intent="SWITCH_LANGUAGE",
+            slots={
+                "type": None,
+                "amount": None,
+                "name": None,
+                "language": _LANG_TOKEN_MAP[lang_tok],
+            },
+            missing=[],
+            confidence=0.95,
+            normalized_text=norm,
+        )
+
+    # 0B. Session stop words (R16.3: bas, band karo, done, stop, போதும், நிறுத்து)
+    if (token_set & stop_session_words) and len(tokens) <= 3:
+        non_stop = token_set - stop_session_words - kw["stop_words"]
+        if not non_stop:
+            return ParsedUtterance(
+                intent="STOP",
+                slots={"type": None, "amount": None, "name": None},
+                missing=[],
+                confidence=0.95,
+                normalized_text=norm,
+            )
+
+    # Extract amount early for context-aware checks
+    context_words = (
+        kw["currency_words"]
+        | kw["credit_words"]
+        | kw["payment_words"]
+        | kw["particles_giver_is_customer"]
+        | kw["particles_giver_is_shop"]
+        | correction_words
+    )
+    amount_match, multiple_numbers = select_amount(tokens, context_words)
+    amount = amount_match.value if amount_match else None
+
+    excluded_indices: set[int] = set()
+    if amount_match is not None:
+        excluded_indices.update(range(amount_match.start, amount_match.end))
+
+    strict_credit_words = kw["credit_words"] - {_AMBIGUOUS_UDHAR_TOKEN}
+
+    all_known = (
+        kw["credit_words"]
+        | kw["payment_words"]
+        | kw["balance_words"]
+        | kw["today_words"]
+        | kw["total_words"]
+        | kw["undo_words"]
+        | kw["currency_words"]
+        | kw["stop_words"]
+        | kw["particles_giver_is_customer"]
+        | kw["particles_giver_is_shop"]
+        | stop_session_words
+        | choose_words
+        | large_confirm_words
+        | language_names
+        | show_words
+        | top_owed_words
+        | total_owed_words
+        | back_words
+        | correction_words
+        | {"gave", _AMBIGUOUS_UDHAR_TOKEN}
+    )
+
+    # 1A. Choosing between customer candidates (expecting == "choose", R19)
+    if expecting == "choose":
+        ord_idx = _detect_ordinal_index(token_set)
+        if ord_idx is not None:
+            return ParsedUtterance(
+                intent="CHOOSE",
+                slots={"type": None, "amount": amount, "name": None, "index": ord_idx},
+                missing=[],
+                confidence=0.95,
+                normalized_text=norm,
+            )
+        if amount is not None:
+            return ParsedUtterance(
+                intent="CHOOSE",
+                slots={
+                    "type": None,
+                    "amount": amount,
+                    "name": None,
+                    "index": amount if amount in (1, 2, 3) else None,
+                },
+                missing=[],
+                confidence=0.90,
+                normalized_text=norm,
+            )
         if token_set & kw["yes_words"]:
             return ParsedUtterance(
                 intent="YES",
@@ -208,6 +365,54 @@ def _parse_single(
                 normalized_text=norm,
             )
         if token_set & kw["no_words"]:
+            return ParsedUtterance(
+                intent="NO",
+                slots={"type": None, "amount": None, "name": None},
+                missing=[],
+                confidence=0.95,
+                normalized_text=norm,
+            )
+
+    # 1B. Confirmation & Large-Amount Confirmation modes (R18, R20, section 3.2)
+    # Priority when expecting in ("confirm", "large_confirm"):
+    # STOP and language names first (handled above), then CORRECT, then CONFIRM_LARGE / YES / NO.
+    if expecting in ("confirm", "large_confirm"):
+        has_no = bool(token_set & kw["no_words"])
+        has_corr_word = bool(token_set & correction_words)
+        corr_type = _resolve_last_type_token(tokens, strict_credit_words, kw["payment_words"])
+        corr_known = all_known | kw["yes_words"] | kw["no_words"] | ordinal_words
+        corr_name = extract_name(tokens, excluded_indices, corr_known, kw["honorifics"])
+
+        if (has_no or has_corr_word) and any(
+            v is not None for v in (amount, corr_type, corr_name)
+        ):
+            return ParsedUtterance(
+                intent="CORRECT",
+                slots={"type": corr_type, "amount": amount, "name": corr_name},
+                missing=[],
+                confidence=0.90,
+                normalized_text=norm,
+            )
+
+        if token_set & large_confirm_words:
+            return ParsedUtterance(
+                intent="CONFIRM_LARGE",
+                slots={"type": None, "amount": None, "name": None},
+                missing=[],
+                confidence=0.95,
+                normalized_text=norm,
+            )
+
+        if token_set & kw["yes_words"]:
+            return ParsedUtterance(
+                intent="YES",
+                slots={"type": None, "amount": None, "name": None},
+                missing=[],
+                confidence=0.95,
+                normalized_text=norm,
+            )
+
+        if has_no:
             return ParsedUtterance(
                 intent="NO",
                 slots={"type": None, "amount": None, "name": None},
@@ -226,7 +431,17 @@ def _parse_single(
             normalized_text=norm,
         )
 
-    # 3. Today's total (today + total, no name needed)
+    # 3A. Back navigation (R21.4: "back", "wapas", "பின்னால்")
+    if (token_set & back_words) and amount is None:
+        return ParsedUtterance(
+            intent="BACK",
+            slots={"type": None, "amount": None, "name": None},
+            missing=[],
+            confidence=0.90,
+            normalized_text=norm,
+        )
+
+    # 3B. Today's total (today + total, no name needed)
     if (token_set & kw["today_words"]) and (token_set & kw["total_words"]):
         return ParsedUtterance(
             intent="QUERY_TODAY",
@@ -236,38 +451,36 @@ def _parse_single(
             normalized_text=norm,
         )
 
-    # 4. Extract amount and name
-    context_words = (
-        kw["currency_words"]
-        | kw["credit_words"]
-        | kw["payment_words"]
-        | kw["particles_giver_is_customer"]
-        | kw["particles_giver_is_shop"]
-    )
-    amount_match, multiple_numbers = select_amount(tokens, context_words)
-    amount = amount_match.value if amount_match else None
+    # 3C. Who owes the most / top owed (R21.2)
+    has_top_word = bool(token_set & top_owed_words)
+    has_balance_word = bool(token_set & kw["balance_words"])
+    if (
+        has_top_word
+        and (has_balance_word or len(token_set & top_owed_words) >= 2)
+        and amount is None
+    ):
+        return ParsedUtterance(
+            intent="QUERY_TOP_OWED",
+            slots={"type": None, "amount": None, "name": None},
+            missing=[],
+            confidence=0.90,
+            normalized_text=norm,
+        )
 
-    excluded_indices: set[int] = set()
-    if amount_match is not None:
-        excluded_indices.update(range(amount_match.start, amount_match.end))
-
-    all_known = (
-        kw["credit_words"]
-        | kw["payment_words"]
-        | kw["balance_words"]
-        | kw["today_words"]
-        | kw["total_words"]
-        | kw["undo_words"]
-        | kw["currency_words"]
-        | kw["stop_words"]
-        | kw["particles_giver_is_customer"]
-        | kw["particles_giver_is_shop"]
-        | {"gave", _AMBIGUOUS_UDHAR_TOKEN}
-    )
-    if expecting == "confirm":
-        all_known = all_known | kw["yes_words"] | kw["no_words"]
-
-    strict_credit_words = kw["credit_words"] - {_AMBIGUOUS_UDHAR_TOKEN}
+    # 3D. Total baaki / total owed across all customers (R21.3)
+    if (
+        (token_set & total_owed_words)
+        and has_balance_word
+        and not (token_set & kw["today_words"])
+        and amount is None
+    ):
+        return ParsedUtterance(
+            intent="QUERY_TOTAL_OWED",
+            slots={"type": None, "amount": None, "name": None},
+            missing=[],
+            confidence=0.90,
+            normalized_text=norm,
+        )
 
     # Fuzzy type matching for Latin tokens of length >= 5, ONLY when sentence has an amount
     fuzzy_credit = False
@@ -282,10 +495,22 @@ def _parse_single(
         )
         excluded_indices.update(fuzzy_indices)
 
-    name = extract_name(tokens, excluded_indices, all_known, kw["honorifics"])
+    name_known = all_known
+    if expecting in ("slot_type", "choose"):
+        name_known = name_known | ordinal_words
+    name = extract_name(tokens, excluded_indices, name_known, kw["honorifics"])
+
+    # 4. Show customer's khata (R21.1: "Show Ramesh's khata", "Ramesh ka khata dikhao", "ரமேஷ் கணக்கு காட்டு")
+    if (token_set & show_words) and name and amount is None:
+        return ParsedUtterance(
+            intent="SHOW_CUSTOMER",
+            slots={"type": None, "amount": None, "name": name},
+            missing=[],
+            confidence=0.90,
+            normalized_text=norm,
+        )
 
     # 5. Balance query: balance word AND a name AND no amount
-    has_balance_word = bool(token_set & kw["balance_words"])
     if has_balance_word and name and amount is None:
         conf = 0.5 + 0.2 + 0.15
         return ParsedUtterance(
@@ -303,7 +528,6 @@ def _parse_single(
     has_strict_credit = bool(token_set & strict_credit_words) or fuzzy_credit
     effective_amount = amount if amount is not None else (pending or {}).get("amount")
     effective_name = name if name is not None else (pending or {}).get("name")
-    # "उधर" is accepted as credit ONLY when both an amount and a name are present
     has_udhar_mishearing = (
         (_AMBIGUOUS_UDHAR_TOKEN in token_set)
         and (effective_amount is not None)
@@ -327,7 +551,6 @@ def _parse_single(
         entry_type = "payment"
         unambiguous_type = True
     elif has_giver_shop and not has_credit and has_payment:
-        # e.g. Hindi "को ... दिए" -> shopkeeper gave to customer -> credit
         entry_type = "credit"
         unambiguous_type = True
     elif has_payment and not has_credit:
@@ -337,11 +560,34 @@ def _parse_single(
         entry_type = "credit"
         unambiguous_type = not used_only_udhar_mishearing
 
-    # 7. Slot-filling mode when expecting="slot"
-    if expecting == "slot":
+    # 7. Slot-filling modes: slot, slot_type, slot_amount, slot_name (R17)
+    if expecting in ("slot", "slot_type", "slot_amount", "slot_name"):
         filled_type = entry_type
         filled_amount = amount
         filled_name = name
+
+        # R17.2: Number shortcuts for missing type ("one"/ek/ஒன்று/pehla/first -> credit,
+        # "two"/do/இரண்டு/doosra/second -> payment)
+        wants_type = expecting == "slot_type" or (
+            expecting == "slot" and not (pending or {}).get("type")
+        )
+        if wants_type and filled_type is None:
+            ord_idx = _detect_ordinal_index(token_set)
+            if ord_idx == 1:
+                filled_type = "credit"
+                if expecting == "slot_type" or filled_amount == 1:
+                    filled_amount = None
+            elif ord_idx == 2:
+                filled_type = "payment"
+                if expecting == "slot_type" or filled_amount == 2:
+                    filled_amount = None
+
+        if expecting == "slot_type":
+            filled_amount = None
+            filled_name = None
+        elif expecting == "slot_amount":
+            filled_name = None
+
         if any(v is not None for v in (filled_type, filled_amount, filled_name)):
             merged = dict(pending or {})
             if filled_type is not None:
@@ -351,12 +597,12 @@ def _parse_single(
             if filled_name is not None:
                 merged["name"] = filled_name
             missing_after: list[str] = []
+            if not merged.get("name"):
+                missing_after.append("name")
             if not merged.get("type"):
                 missing_after.append("type")
             if not merged.get("amount"):
                 missing_after.append("amount")
-            if not merged.get("name"):
-                missing_after.append("name")
             return ParsedUtterance(
                 intent="FILL_SLOT",
                 slots={
@@ -365,9 +611,46 @@ def _parse_single(
                     "name": merged.get("name"),
                 },
                 missing=missing_after,
-                confidence=0.80,
+                confidence=0.85,
                 normalized_text=norm,
             )
+
+    # 7B. Correction words used in command mode ("change amount to 300", "naam Rakesh")
+    if (token_set & correction_words) and any(
+        v is not None for v in (amount, entry_type, name)
+    ):
+        return ParsedUtterance(
+            intent="CORRECT",
+            slots={"type": entry_type, "amount": amount, "name": name},
+            missing=[],
+            confidence=0.85,
+            normalized_text=norm,
+        )
+
+    # 7C. Direct CONFIRM_LARGE word ("confirm", "pakka", "உறுதி")
+    if (token_set & large_confirm_words) and amount is None and name is None:
+        return ParsedUtterance(
+            intent="CONFIRM_LARGE",
+            slots={"type": None, "amount": None, "name": None},
+            missing=[],
+            confidence=0.95,
+            normalized_text=norm,
+        )
+
+    # 7D. Direct CHOOSE ordinal in command/choose fallback when single ordinal word is spoken
+    if (token_set <= (ordinal_words | choose_words)) and _detect_ordinal_index(token_set) is not None:
+        return ParsedUtterance(
+            intent="CHOOSE",
+            slots={
+                "type": None,
+                "amount": None,
+                "name": None,
+                "index": _detect_ordinal_index(token_set),
+            },
+            missing=[],
+            confidence=0.90,
+            normalized_text=norm,
+        )
 
     # 8. Add credit / payment (or missing type)
     if entry_type is not None or (amount is not None and name is not None):
@@ -425,7 +708,11 @@ def _parse_single(
         missing=[],
         confidence=0.0,
         normalized_text=norm,
-        candidate_name=name if not (token_set & (kw["today_words"] | kw["total_words"])) else None,
+        candidate_name=(
+            name
+            if not (token_set & (kw["today_words"] | kw["total_words"] | top_owed_words))
+            else None
+        ),
     )
 
 

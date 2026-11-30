@@ -1,5 +1,13 @@
 /**
  * Brass seal (microphone button) UI component (js/ui/seal.js).
+ *
+ * Seal states (Addendum 3.1 & 3.4):
+ * - idle (not started)
+ * - listening
+ * - speaking
+ * - thinking (busy)
+ * - paused
+ * - disabled
  */
 
 import { t } from "../i18n.js";
@@ -20,20 +28,17 @@ export function initSeal() {
     const isBusy =
       st.phase === STATES.INTERPRETING || st.phase === STATES.SAVING;
     const isListening = st.phase === STATES.LISTENING;
-    const isDisabled = !st.speechSupported || st.micBlocked;
+    const visualState = st.sealState || "idle";
 
-    let visualState = "idle";
     let labelText = t("seal_idle");
-
-    if (isBusy) {
-      visualState = "busy";
+    if (visualState === "thinking" || isBusy) {
       labelText = t("seal_busy");
-    } else if (isListening) {
-      visualState = "listening";
+    } else if (visualState === "speaking") {
+      labelText = t("seal_speaking");
+    } else if (visualState === "listening" || isListening) {
       labelText = t("seal_listening");
-    } else if (isDisabled) {
-      visualState = "disabled";
-      labelText = t("seal_idle");
+    } else if (visualState === "paused") {
+      labelText = t("seal_paused");
     }
 
     sealBtn.dataset.state = visualState;

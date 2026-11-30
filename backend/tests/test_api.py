@@ -395,3 +395,44 @@ def test_add_pending_when_customer_matched_without_amount_or_type(client: TestCl
         assert b_unk["intent"] == "UNKNOWN"
         assert b_unk["slots"]["name"] is None
         assert b_unk["missing"] == []
+
+
+def test_phase_3c_top_owed_total_owed_and_show_customer(client: TestClient) -> None:
+    """Verify QUERY_TOP_OWED, QUERY_TOTAL_OWED, and SHOW_CUSTOMER results in /api/voice/interpret."""
+    client.post("/api/demo/seed")
+
+    # 1. QUERY_TOP_OWED returns top 3 customers by balance
+    r_top = client.post(
+        "/api/voice/interpret",
+        json={"text": "who owes the most", "language": "en-IN"},
+    )
+    assert r_top.status_code == 200
+    b_top = r_top.json()
+    assert b_top["intent"] == "QUERY_TOP_OWED"
+    top_custs = b_top["result"]["customers"]
+    assert 1 <= len(top_custs) <= 3
+    assert top_custs[0]["display_name"] == "Meena"
+    assert top_custs[0]["balance"] == 2100
+
+    # 2. QUERY_TOTAL_OWED returns total_baaki across all customers
+    r_tot = client.post(
+        "/api/voice/interpret",
+        json={"text": "total baaki", "language": "hi-IN"},
+    )
+    assert r_tot.status_code == 200
+    b_tot = r_tot.json()
+    assert b_tot["intent"] == "QUERY_TOTAL_OWED"
+    assert b_tot["result"]["total_baaki"] == 4600
+    assert b_tot["result"]["customers"] == 5
+
+    # 3. SHOW_CUSTOMER returns customer balance and last 3 entries
+    r_show = client.post(
+        "/api/voice/interpret",
+        json={"text": "Show Sunita's khata", "language": "en-IN"},
+    )
+    assert r_show.status_code == 200
+    b_show = r_show.json()
+    assert b_show["intent"] == "SHOW_CUSTOMER"
+    assert b_show["result"]["display_name"] == "Sunita"
+    assert b_show["result"]["balance"] == 1200
+    assert len(b_show["result"]["last_entries"]) == 3

@@ -8,6 +8,7 @@
   }
 }
 
+.brass-seal[data-state="thinking"] .seal-spinner,
 .brass-seal[data-state="busy"] .seal-spinner {
   animation: spin-ring 0.9s linear infinite;
 }
