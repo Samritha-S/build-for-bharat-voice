@@ -265,3 +265,76 @@ def test_query_balance_multiple_exact_key_matches_returns_candidates_with_balanc
         "Ramesh": 300,
         "Ramesha": 750,
     }
+
+
+def test_noisy_multi_token_name_subspan_matching(client: TestClient) -> None:
+    """Verify multi-token noisy names match single tokens/pairs in the voice route:
+    - 'सुनीता शाहजमल' matches Sunita, sets slot name to 'सुनीता', lowers confidence by 0.1
+    - 'Ramesh bhai please' matches Ramesh
+    - 'random words here' stays new
+    - two-customer ambiguity stays near
+    """
+    from app.db import get_db
+    from app.routes.voice import resolve_spoken_customer
+
+    client.post("/api/demo/seed")
+
+    # Baseline confidence for clean "सुनीता 100 जमा"
+    r_clean = client.post(
+        "/api/voice/interpret",
+        json={"text": "सुनीता 100 जमा", "language": "hi-IN"},
+    )
+    clean_conf = r_clean.json()["confidence"]
+
+    # 1. "सुनीता शाहजमल" matches Sunita with confidence lowered by 0.1
+    r_sunita = client.post(
+        "/api/voice/interpret",
+        json={"text": "सुनीता शाहजमल 100 जमा", "language": "hi-IN"},
+    )
+    assert r_sunita.status_code == 200
+    b_sunita = r_sunita.json()
+    assert b_sunita["customer"]["status"] == "existing"
+    assert b_sunita["customer"]["display_name"] == "Sunita"
+    assert b_sunita["slots"]["name"] == "सुनीता"
+    assert b_sunita["confidence"] == round(clean_conf - 0.1, 2)
+
+    # 2. "Ramesh bhai please" matches Ramesh (via route endpoint and direct route helper)
+    r_ramesh = client.post(
+        "/api/voice/interpret",
+        json={"text": "Ramesh bhai please 200 udhaar", "language": "en-IN"},
+    )
+    assert r_ramesh.status_code == 200
+    assert r_ramesh.json()["customer"]["status"] == "existing"
+    assert r_ramesh.json()["customer"]["display_name"] == "Ramesh"
+    assert r_ramesh.json()["slots"]["name"] == "Ramesh"
+
+    with get_db() as conn:
+        match_direct, resolved_name, lowered_conf = resolve_spoken_customer(
+            conn, "Ramesh bhai please", 0.85
+        )
+        assert match_direct.status == "existing"
+        assert match_direct.display_name == "Ramesh"
+        assert resolved_name == "Ramesh"
+        assert lowered_conf == 0.75
+
+    # 3. "random words here" stays new
+    r_random = client.post(
+        "/api/voice/interpret",
+        json={"text": "random words here 200 udhaar", "language": "en-IN"},
+    )
+    assert r_random.status_code == 200
+    b_random = r_random.json()
+    assert b_random["customer"]["status"] == "new"
+    assert b_random["slots"]["name"] == "Random Words Here"
+    assert b_random["confidence"] == 0.85
+
+    # 4. Two-customer ambiguity stays near
+    r_ambig = client.post(
+        "/api/voice/interpret",
+        json={"text": "Ramesh Sunita 200 udhaar", "language": "en-IN"},
+    )
+    assert r_ambig.status_code == 200
+    b_ambig = r_ambig.json()
+    assert b_ambig["customer"]["status"] == "near"
+    cand_names = {c["display_name"] for c in b_ambig["customer"]["candidates"]}
+    assert {"Ramesh", "Sunita"}.issubset(cand_names)
