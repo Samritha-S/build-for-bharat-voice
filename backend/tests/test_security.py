@@ -471,7 +471,7 @@ def test_bootstrap_accounts_serverless_cold_start(
 
     monkeypatch.setenv("DB_PATH", sec_env)
     monkeypatch.setenv("BOOTSTRAP_SHOP_USERNAME", "demo_shop")
-    monkeypatch.setenv("BOOTSTRAP_SHOP_PASSWORD", "BootstrapPass!123")
+    monkeypatch.setenv("BOOTSTRAP_SHOP_PASSWORD", "1234")
     monkeypatch.setenv("BOOTSTRAP_SHOP_NAME", "Demo Kirana")
     monkeypatch.setenv("BOOTSTRAP_SEED_DEMO", "true")
     monkeypatch.setenv(
@@ -502,9 +502,17 @@ def test_bootstrap_accounts_serverless_cold_start(
     app = create_app()
     tc = TestClient(app, base_url="http://localhost:8000")
 
+    # Public signup must still enforce the strong password policy
+    weak_reg = tc.post(
+        "/api/auth/register",
+        json={"shop_name": "Weak Shop", "username": "weak_user", "password": "1234"},
+    )
+    assert weak_reg.status_code == 400
+    assert weak_reg.json()["error"]["code"] == "weak_password"
+
     login_demo = tc.post(
         "/api/auth/login",
-        json={"username": "demo_shop", "password": "BootstrapPass!123"},
+        json={"username": "demo_shop", "password": "1234"},
     )
     assert login_demo.status_code == 200
     assert login_demo.json()["shop"]["name"] == "Demo Kirana"

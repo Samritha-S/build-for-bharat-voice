@@ -77,6 +77,7 @@ def _create_shop_owner_records(
     username: str,
     password: str,
     role: str = "owner",
+    enforce_password_policy: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     cleaned_shop = shop_name.strip()
     if not cleaned_shop or len(cleaned_shop) > 80:
@@ -87,7 +88,14 @@ def _create_shop_owner_records(
         )
 
     cleaned_user = validate_username(username)
-    validate_password_strength(password)
+    if enforce_password_policy:
+        validate_password_strength(password)
+    elif not password or len(password) > 128:
+        raise AppError(
+            status_code=400,
+            code="weak_password",
+            message="Password must be between 1 and 128 characters.",
+        )
 
     existing = conn.execute(
         "SELECT id FROM users WHERE lower(username) = lower(?)",
@@ -217,6 +225,7 @@ def ensure_bootstrap_accounts(conn: sqlite3.Connection) -> int:
                 username=uname,
                 password=pw,
                 role="owner",
+                enforce_password_policy=False,
             )
             if should_seed:
                 seed_demo_data(conn, shop_id=shop_out["id"], reset=False)
