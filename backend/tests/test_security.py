@@ -460,3 +460,60 @@ def test_create_shop_registration_duplicates_validation_and_db_failure(
     assert "/secret/path.db" not in err_text
     assert "SecretPassword!99" not in err_text
     assert "Traceback" not in err_text
+
+
+def test_bootstrap_accounts_serverless_cold_start(
+    sec_env: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    from app.db import get_db
+    from app.services.auth import ensure_bootstrap_accounts
+
+    monkeypatch.setenv("DB_PATH", sec_env)
+    monkeypatch.setenv("BOOTSTRAP_SHOP_USERNAME", "demo_shop")
+    monkeypatch.setenv("BOOTSTRAP_SHOP_PASSWORD", "BootstrapPass!123")
+    monkeypatch.setenv("BOOTSTRAP_SHOP_NAME", "Demo Kirana")
+    monkeypatch.setenv("BOOTSTRAP_SEED_DEMO", "true")
+    monkeypatch.setenv(
+        "BOOTSTRAP_ACCOUNTS_JSON",
+        json.dumps(
+            [
+                {
+                    "shop_name": "Kaveri Stores",
+                    "username": "kaveri_owner",
+                    "password": "KaveriPass!456",
+                    "seed_demo": False,
+                }
+            ]
+        ),
+    )
+
+    with get_db(sec_env) as conn:
+        created_first = ensure_bootstrap_accounts(conn)
+        created_second = ensure_bootstrap_accounts(conn)
+    assert created_first == 2
+    assert created_second == 0
+
+    # Invalid BOOTSTRAP_ACCOUNTS_JSON must not crash startup
+    monkeypatch.setenv("BOOTSTRAP_ACCOUNTS_JSON", "{not-valid-json")
+    with get_db(sec_env) as conn:
+        assert ensure_bootstrap_accounts(conn) == 0
+
+    app = create_app()
+    tc = TestClient(app, base_url="http://localhost:8000")
+
+    login_demo = tc.post(
+        "/api/auth/login",
+        json={"username": "demo_shop", "password": "BootstrapPass!123"},
+    )
+    assert login_demo.status_code == 200
+    assert login_demo.json()["shop"]["name"] == "Demo Kirana"
+    assert len(tc.get("/api/customers").json()["customers"]) > 0
+
+    login_kaveri = tc.post(
+        "/api/auth/login",
+        json={"username": "kaveri_owner", "password": "KaveriPass!456"},
+    )
+    assert login_kaveri.status_code == 200
+    assert login_kaveri.json()["shop"]["name"] == "Kaveri Stores"
+    assert tc.get("/api/customers").json()["customers"] == []

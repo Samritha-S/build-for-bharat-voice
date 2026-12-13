@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical Document:** Archived risk assessment from the earlier *Voice Katha* hackathon phase (when only Web Speech recognition, three languages, and no offline IndexedDB queue or Inventory module existed). For current capabilities, offline sync scope, and security/voice status, see [README.md](README.md).
+
 # Voice Katha — Risk Assessment & Mitigations
 
 ---

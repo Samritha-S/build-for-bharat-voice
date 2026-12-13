@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical Document:** Archived problem/market brief from the earlier *Voice Katha* hackathon phase (before rebranding to **KHATA**, expanding to 11 Phase 1 languages, adding the **Inventory** module, and routing voice through Sarvam AI). For current system documentation, see [README.md](README.md).
+
 # Voice Katha — Problem, Market Opportunity & Competitive Differentiation
 
 > **Scope Note:** This document distinguishes verified product capabilities implemented in Voice Katha from field hypotheses and market assumptions. No fabricated market-size figures, user counts, or fictional customer interviews are included.

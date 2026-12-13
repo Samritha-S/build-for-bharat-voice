@@ -24,17 +24,19 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 from app.config import get_db_path, is_production
 from app.db import get_db, init_db
 from app.main import app
+from app.services.auth import ensure_bootstrap_accounts
 from app.services.seed import seed_demo_data
 
 
 def _bootstrap_serverless_db() -> None:
-    """Initialize SQLite schema in /tmp; seed demo data ONLY outside production."""
+    """Initialize SQLite schema in /tmp; bootstrap configured accounts and optional dev seed."""
     db_path = get_db_path()
     init_db(db_path)
     seed_flag = os.getenv("VERCEL_SEED_ON_COLD_START", "false").strip().lower()
-    if not is_production() and seed_flag in {"1", "true", "yes", "on"}:
-        now_str = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        with get_db(db_path) as conn:
+    with get_db(db_path) as conn:
+        ensure_bootstrap_accounts(conn)
+        if not is_production() and seed_flag in {"1", "true", "yes", "on"}:
+            now_str = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             conn.execute(
                 "INSERT OR IGNORE INTO shops (id, name, created_at) VALUES (1, 'Demo Kirana', ?)",
                 (now_str,),

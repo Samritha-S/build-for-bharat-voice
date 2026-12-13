@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical Snapshot:** Captured prior to adding the **Inventory** module and switching default voice provider routing to Sarvam-only (`TTS_PROVIDER=sarvam`, `STT_FALLBACK_ENABLED=false`). Refer to [README.md](../README.md) and [KHATA_LANGUAGE_MATRIX.md](../KHATA_LANGUAGE_MATRIX.md) for the latest state.
+
 # KHATA (Current Repo Brand: Voice Khata) — Master Technical & Product Handover
 
 > **Inspection Authority:** Verified directly against source files in `c:\dev\build-for-bharat-voice` on **2026-12-13**. No source files, schemas, or databases were modified during this extraction. Where historical docs (`README.md`, `specs/`, `HACKATHON_*.md`) diverge from current code, the **actual source code** is treated as authoritative.

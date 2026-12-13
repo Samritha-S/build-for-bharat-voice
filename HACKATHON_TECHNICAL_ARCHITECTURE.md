@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical Document:** Archived technical architecture note from the earlier *Voice Katha* hackathon phase (predating the **Inventory** module, Sarvam Saaras v4 / Bulbul v4 Flash integration, 11-language architecture, and Owner Security / offline IndexedDB sync). For current architecture, API routes, and env vars, see [README.md](README.md).
+
 # Voice Katha — Technical Architecture
 
 ---

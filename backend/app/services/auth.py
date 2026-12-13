@@ -1,5 +1,8 @@
 """Authentication service: shop registration, Argon2id login, and opaque sessions."""
 
+import json
+import logging
+import os
 import sqlite3
 from typing import Any
 
@@ -18,6 +21,9 @@ from app.security import (
     validate_username,
     verify_password,
 )
+from app.services.seed import seed_demo_data
+
+logger = logging.getLogger("voice-khata.auth")
 
 
 def _create_session_row(
@@ -64,15 +70,14 @@ def purge_expired_sessions(conn: sqlite3.Connection) -> int:
     return int(cur.rowcount)
 
 
-def register_shop_owner(
+def _create_shop_owner_records(
     conn: sqlite3.Connection,
     *,
     shop_name: str,
     username: str,
     password: str,
     role: str = "owner",
-) -> tuple[dict[str, Any], dict[str, Any], str, str]:
-    """Create a new shop, its owner account (Argon2id), and an active session."""
+) -> tuple[dict[str, Any], dict[str, Any]]:
     cleaned_shop = shop_name.strip()
     if not cleaned_shop or len(cleaned_shop) > 80:
         raise AppError(
@@ -129,16 +134,96 @@ def register_shop_owner(
         """,
         (shop_id, get_owner_step_up_ttl_seconds(), now_str),
     )
+    return {"id": user_id, "username": cleaned_user, "role": role}, {
+        "id": shop_id,
+        "name": cleaned_shop,
+    }
 
+
+def register_shop_owner(
+    conn: sqlite3.Connection,
+    *,
+    shop_name: str,
+    username: str,
+    password: str,
+    role: str = "owner",
+) -> tuple[dict[str, Any], dict[str, Any], str, str]:
+    """Create a new shop, its owner account (Argon2id), and an active session."""
+    user_out, shop_out = _create_shop_owner_records(
+        conn,
+        shop_name=shop_name,
+        username=username,
+        password=password,
+        role=role,
+    )
     raw_token, csrf_token = _create_session_row(
         conn,
-        user_id=user_id,
-        shop_id=shop_id,
+        user_id=user_out["id"],
+        shop_id=shop_out["id"],
         grant_step_up=is_owner_role(role),
     )
-    user_out = {"id": user_id, "username": cleaned_user, "role": role}
-    shop_out = {"id": shop_id, "name": cleaned_shop}
     return user_out, shop_out, raw_token, csrf_token
+
+
+def ensure_bootstrap_accounts(conn: sqlite3.Connection) -> int:
+    """Create idempotent owner account(s) from env vars on cold start without dummy sessions."""
+    specs: list[dict[str, Any]] = []
+
+    single_user = os.getenv("BOOTSTRAP_SHOP_USERNAME", "").strip()
+    single_pass = os.getenv("BOOTSTRAP_SHOP_PASSWORD", "")
+    if single_user and single_pass:
+        seed_flag = os.getenv("BOOTSTRAP_SEED_DEMO", "false").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        specs.append(
+            {
+                "shop_name": os.getenv("BOOTSTRAP_SHOP_NAME", "Demo Kirana").strip() or "Demo Kirana",
+                "username": single_user,
+                "password": single_pass,
+                "seed_demo": seed_flag,
+            }
+        )
+
+    raw_json = os.getenv("BOOTSTRAP_ACCOUNTS_JSON", "").strip()
+    if raw_json:
+        try:
+            parsed = json.loads(raw_json)
+            if isinstance(parsed, list):
+                for item in parsed:
+                    if isinstance(item, dict):
+                        specs.append(item)
+            else:
+                logger.warning("BOOTSTRAP_ACCOUNTS_JSON must be a JSON list; ignoring.")
+        except json.JSONDecodeError:
+            logger.warning("Invalid JSON in BOOTSTRAP_ACCOUNTS_JSON; skipping multi-account bootstrap.")
+
+    created = 0
+    for spec in specs:
+        uname = str(spec.get("username") or "").strip()
+        pw = str(spec.get("password") or "")
+        sname = str(spec.get("shop_name") or "Demo Kirana").strip() or "Demo Kirana"
+        should_seed = bool(spec.get("seed_demo", False))
+        if not uname or not pw:
+            continue
+        if conn.execute("SELECT id FROM users WHERE lower(username) = lower(?)", (uname,)).fetchone():
+            continue
+        try:
+            _, shop_out = _create_shop_owner_records(
+                conn,
+                shop_name=sname,
+                username=uname,
+                password=pw,
+                role="owner",
+            )
+            if should_seed:
+                seed_demo_data(conn, shop_id=shop_out["id"], reset=False)
+            created += 1
+        except AppError as exc:
+            logger.warning("Skipped bootstrap account %s: %s", uname, exc.code)
+    return created
 
 
 def authenticate_user(

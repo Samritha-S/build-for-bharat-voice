@@ -1,14 +1,14 @@
 # KHATA Extensible Indian Language Capability Matrix
 
-This document reports the actual, verified capability matrix for KHATA after replacing the previous 3-language (`en-IN`, `hi-IN`, `ta-IN`) hardcoding with a unified capability-based architecture across [backend/app/languages.py](file:///c:/dev/build-for-bharat-voice/backend/app/languages.py) and [frontend/public/js/language-registry.js](file:///c:/dev/build-for-bharat-voice/frontend/public/js/language-registry.js).
+This document reports the actual capability matrix for **KHATA** after replacing the previous 3-language (`en-IN`, `hi-IN`, `ta-IN`) hardcoding with a unified capability-based architecture across [backend/app/languages.py](backend/app/languages.py) and [frontend/public/js/language-registry.js](frontend/public/js/language-registry.js).
 
 ## Architecture Summary
 
 - **Single Authoritative Registry**: `backend/app/languages.py` defines all 23 languages (11 Phase 1 + 12 Phase 2) with independent readiness statuses across `ui`, `stt`, `tts`, `nlu`, and `offline_stt`.
 - **Secret-Free Capability Catalogue**: `GET /api/languages` and `GET /api/voice/providers` expose live provider/speaker/capability metadata to the frontend without leaking API credentials.
 - **Endpoint Code Mapping (Odia `od-IN` / `or-IN`)**: KHATA uses canonical `od-IN` internally and for Sarvam REST STT (`saaras:v4`) and TTS (`bulbul:v4-flash`), while `resolve_provider_language_code` and `getBrowserLocale()` map Odia to `or-IN` for Sarvam Realtime/WebSocket and browser `Intl` / Web Speech APIs, and `html[lang="or"]` in the DOM.
-- **Dynamic UI Localisation & Caching**: [frontend/public/js/i18n.js](file:///c:/dev/build-for-bharat-voice/frontend/public/js/i18n.js) loads only the active locale on startup and fetches other locales on demand into memory, IndexedDB (`khata_offline_db`), and Service Worker cache (`khata-locales-v12`), preserving unsaved Parchi / drafts across live language switches without page refresh.
-- **Extensible NLU & Code-Mixing**: [backend/app/nlu/parser.py](file:///c:/dev/build-for-bharat-voice/backend/app/nlu/parser.py), [backend/app/nlu/business_parser.py](file:///c:/dev/build-for-bharat-voice/backend/app/nlu/business_parser.py), [backend/app/nlu/normalize.py](file:///c:/dev/build-for-bharat-voice/backend/app/nlu/normalize.py), [backend/app/nlu/translit.py](file:///c:/dev/build-for-bharat-voice/backend/app/nlu/translit.py), and [backend/app/nlu/names.py](file:///c:/dev/build-for-bharat-voice/backend/app/nlu/names.py) normalize all 9 Indic scripts + numerals, load language lexicons dynamically, strip regional postpositions cleanly, and support English-regional code-mixing across 9 language pairs.
+- **Dynamic UI Localisation & Caching**: [frontend/public/js/i18n.js](frontend/public/js/i18n.js) loads only the active locale on startup and fetches other locales on demand into memory, IndexedDB (`khata_offline_db`), and Service Worker cache (`khata-locales-v18`), preserving unsaved Parchi / drafts across live language switches without page refresh.
+- **Extensible NLU & Code-Mixing**: [backend/app/nlu/parser.py](backend/app/nlu/parser.py), [backend/app/nlu/business_parser.py](backend/app/nlu/business_parser.py), [backend/app/nlu/inventory_parser.py](backend/app/nlu/inventory_parser.py), [backend/app/nlu/normalize.py](backend/app/nlu/normalize.py), [backend/app/nlu/translit.py](backend/app/nlu/translit.py), and [backend/app/nlu/names.py](backend/app/nlu/names.py) normalize all 9 Indic scripts + numerals, load language lexicons dynamically, strip regional postpositions cleanly, and support English-regional code-mixing across 9 language pairs (with Inventory deterministic patterns currently focused on English, Hindi, and Hinglish/code-mixed utterances).
 
 ---
 
@@ -29,13 +29,13 @@ This document reports the actual, verified capability matrix for KHATA after rep
 | Telugu | తెలుగు | `te-IN` | `te-IN` / `te` | `beta` | `verified` (live + mocked) | `verified` (live + mocked) | `kavitha_te_conversation` | `beta` | `unsupported` |
 
 > [!NOTE]
-> `bn-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `od-IN`, `pa-IN`, and `te-IN` have complete 652-key UI dictionaries and NLU lexicons tested across automated parity, script-purity, and business-command suites, but are marked `beta` for `ui` and `nlu` pending native regional human copy review. Live Sarvam STT (`saaras:v4` REST) and Bulbul TTS (`bulbul:v4-flash`) HTTP 200 responses with real audio bytes and native transcripts were verified for all 11 Phase 1 codes. ElevenLabs remains optional and is activated per-language only when the corresponding `ELEVENLABS_VOICE_*` environment variable is configured.
+> `bn-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `od-IN`, `pa-IN`, and `te-IN` have complete **682-key** UI dictionaries and Khata/business NLU lexicons tested across automated parity, script-purity, and business-command suites, but are marked `beta` for `ui` and `nlu` pending native regional human copy review (and dedicated Inventory NLU patterns currently focus on English, Hindi, and Hinglish/code-mixed utterances). Live Sarvam STT (`saaras:v4` REST) and Bulbul TTS (`bulbul:v4-flash`) HTTP 200 responses with real audio bytes and native transcripts were verified for all 11 Phase 1 codes. Active routing defaults to **Sarvam-only** (`TTS_PROVIDER=sarvam`, `STT_FALLBACK_ENABLED=false`); ElevenLabs (`scribe_v2` STT and `eleven_multilingual_v2` TTS) remains optional and inactive unless explicitly enabled by environment configuration (`TTS_PROVIDER=auto` / `STT_FALLBACK_ENABLED=true` and `ELEVENLABS_VOICE_*`).
 
 ---
 
 ## Code-Mixed Support Matrix (Automated NLU Tested)
 
-- **Hinglish** (`hi-IN`), **Tanglish** (`ta-IN`), **Kanglish** (`kn-IN`), **Tenglish** (`te-IN`), **Malayalam-English** (`ml-IN`), **Bengali-English** (`bn-IN`), **Marathi-English** (`mr-IN`), **Gujarati-English** (`gu-IN`), **Punjabi-English** (`pa-IN`) — all verified with `mode="codemix"` support in STT and code-mixed credit/product utterances in [backend/tests/test_multilingual_nlu.py](file:///c:/dev/build-for-bharat-voice/backend/tests/test_multilingual_nlu.py).
+- **Hinglish** (`hi-IN`), **Tanglish** (`ta-IN`), **Kanglish** (`kn-IN`), **Tenglish** (`te-IN`), **Malayalam-English** (`ml-IN`), **Bengali-English** (`bn-IN`), **Marathi-English** (`mr-IN`), **Gujarati-English** (`gu-IN`), **Punjabi-English** (`pa-IN`) — all verified with `mode="codemix"` support in STT and code-mixed credit/product utterances in [backend/tests/test_multilingual_nlu.py](backend/tests/test_multilingual_nlu.py).
 
 ---
 
