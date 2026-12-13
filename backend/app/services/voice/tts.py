@@ -512,6 +512,7 @@ async def open_tts_stream(
     except AppError as exc:
         if (
             provider == "auto"
+            and get_tts_provider() == "auto"
             and exc.code in _RECOVERABLE_TTS_FALLBACK_CODES
             and get_elevenlabs_api_key()
             and get_elevenlabs_voice_id(canonical)

@@ -225,11 +225,11 @@ def get_max_voice_duration_seconds() -> float:
 
 
 def get_tts_provider() -> str:
-    """Return configured primary TTS provider ('auto' | 'sarvam' | 'elevenlabs')."""
-    raw = os.getenv("TTS_PROVIDER", "auto").strip().lower()
+    """Return configured primary TTS provider ('sarvam' | 'auto' | 'elevenlabs')."""
+    raw = os.getenv("TTS_PROVIDER", "sarvam").strip().lower()
     if raw in {"auto", "sarvam", "elevenlabs"}:
         return raw
-    return "auto"
+    return "sarvam"
 
 
 def get_sarvam_tts_url() -> str:
@@ -294,8 +294,8 @@ def get_elevenlabs_stt_model() -> str:
 
 
 def get_stt_fallback_enabled() -> bool:
-    """Return whether secondary ElevenLabs Scribe STT fallback is enabled."""
-    return _parse_bool(os.getenv("STT_FALLBACK_ENABLED"), default=True)
+    """Return whether secondary ElevenLabs Scribe STT fallback is enabled (disabled by default during Sarvam stabilisation)."""
+    return _parse_bool(os.getenv("STT_FALLBACK_ENABLED"), default=False)
 
 
 def get_elevenlabs_timeout_seconds() -> float:

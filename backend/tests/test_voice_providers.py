@@ -345,6 +345,7 @@ def test_central_stt_routing_elevenlabs_fallback_and_unverified_guard(
     voice_env: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("STT_FALLBACK_ENABLED", "true")
     app = create_app()
     tc = _register(app)
     calls: list[dict] = []
@@ -490,6 +491,13 @@ def test_tts_provider_independent_of_stt_and_checks_voice_configuration(
     app = create_app()
     tc = _register(app)
 
+    # Default stabilisation mode uses Sarvam only and keeps ElevenLabs fallback inactive unless opted in
+    default_status = tc.get("/api/voice/providers").json()["providers"]
+    assert default_status["stt_provider"] == "sarvam"
+    assert default_status["stt_fallback_configured"] is False
+    assert default_status["tts_provider"] == "sarvam"
+
+    monkeypatch.setenv("STT_FALLBACK_ENABLED", "true")
     status_body = tc.get("/api/voice/providers").json()["providers"]
     assert status_body["stt_provider"] == "sarvam"
     assert status_body["stt_fallback_provider"] == "elevenlabs"
@@ -572,6 +580,7 @@ def test_elevenlabs_scribe_suppresses_audio_event_tags(
     voice_env: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("STT_FALLBACK_ENABLED", "true")
     app = create_app()
     tc = _register(app)
     captured_el_data: list[dict] = []
@@ -649,7 +658,15 @@ def test_sarvam_empty_tts_stream_rejected_and_falls_back_to_elevenlabs(
     assert r_sarvam.status_code == 502
     assert r_sarvam.json()["error"]["code"] == "tts_unavailable"
 
-    # Auto mode must fall back to ElevenLabs when Sarvam yields 0 bytes
+    # Default sarvam mode must reject 0-byte audio with 502 without failing over to ElevenLabs
+    r_default = tc.post(
+        "/api/voice/speak",
+        json={"text": "Ramesh owes 200 rupees.", "language": "en-IN", "provider": "auto"},
+    )
+    assert r_default.status_code == 502
+
+    # When TTS_PROVIDER=auto is explicitly opted in, auto mode falls back to ElevenLabs
+    monkeypatch.setenv("TTS_PROVIDER", "auto")
     r_auto = tc.post(
         "/api/voice/speak",
         json={"text": "Ramesh owes 200 rupees.", "language": "en-IN", "provider": "auto"},
