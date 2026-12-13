@@ -60,6 +60,21 @@ def get_allow_demo_reset() -> bool:
     return _parse_bool(raw, default=not is_production())
 
 
+def _get_vercel_hosts() -> list[str]:
+    """Return hostnames injected by Vercel runtime without ever permitting wildcards."""
+    if not os.getenv("VERCEL"):
+        return []
+    hosts: list[str] = []
+    for var in ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_BRANCH_URL", "VERCEL_URL"):
+        val = os.getenv(var, "").strip()
+        if not val:
+            continue
+        host = val.removeprefix("https://").removeprefix("http://").split("/", 1)[0].strip()
+        if host and host != "*" and host not in hosts:
+            hosts.append(host)
+    return hosts
+
+
 def get_allowed_origins() -> list[str]:
     """Return explicit CORS origins; never permits wildcard '*' with credentials."""
     raw = os.getenv("ALLOWED_ORIGINS")
@@ -68,7 +83,10 @@ def get_allowed_origins() -> list[str]:
         if is_production():
             origins = [o for o in origins if o.startswith("https://")]
         return origins
-    return [] if is_production() else list(_DEV_DEFAULT_ORIGINS)
+    vercel_origins = [f"https://{h}" for h in _get_vercel_hosts()]
+    if is_production():
+        return vercel_origins
+    return list(dict.fromkeys([*_DEV_DEFAULT_ORIGINS, *vercel_origins]))
 
 
 def get_trusted_hosts() -> list[str]:
@@ -78,7 +96,8 @@ def get_trusted_hosts() -> list[str]:
         hosts = [h for h in _parse_csv(raw) if h != "*"]
         if hosts:
             return hosts
-    return ["localhost"] if is_production() else list(_DEV_DEFAULT_HOSTS)
+    base = ["localhost"] if is_production() else list(_DEV_DEFAULT_HOSTS)
+    return list(dict.fromkeys([*base, *_get_vercel_hosts()]))
 
 
 def get_secure_cookies() -> bool:
@@ -260,6 +279,23 @@ def get_elevenlabs_model_id() -> str:
 def get_elevenlabs_output_format() -> str:
     """Return ElevenLabs output audio format (default mp3_44100_128)."""
     return os.getenv("ELEVENLABS_OUTPUT_FORMAT", "mp3_44100_128").strip() or "mp3_44100_128"
+
+
+def get_elevenlabs_stt_url() -> str:
+    """Return ElevenLabs Speech-to-Text (Scribe) REST endpoint URL."""
+    return os.getenv(
+        "ELEVENLABS_STT_URL", "https://api.elevenlabs.io/v1/speech-to-text"
+    ).strip()
+
+
+def get_elevenlabs_stt_model() -> str:
+    """Return ElevenLabs Speech-to-Text model identifier (default scribe_v2)."""
+    return os.getenv("ELEVENLABS_STT_MODEL", "scribe_v2").strip() or "scribe_v2"
+
+
+def get_stt_fallback_enabled() -> bool:
+    """Return whether secondary ElevenLabs Scribe STT fallback is enabled."""
+    return _parse_bool(os.getenv("STT_FALLBACK_ENABLED"), default=True)
 
 
 def get_elevenlabs_timeout_seconds() -> float:
