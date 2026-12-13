@@ -1,0 +1,44 @@
+{
+  "credit_words": [
+    "കടം", "കടമായി", "ഉധാർ", "ക്രെഡിറ്റ്", "ബാക്കി", "എഴുതൂ", "ചേർക്കൂ", "kadam", "credit"
+  ],
+  "payment_words": [
+    "ജമ", "തന്നു", "നൽകി", "അടച്ചു", "പേയ്മെന്റ്", "കിട്ടി", "വന്നു", "കൊടുത്തു",
+    "jama", "thannu", "adachu", "kitti", "paid", "payment"
+  ],
+  "balance_words": [
+    "ബാക്കി", "കണക്ക്", "ബാലൻസ്", "എത്ര", "baaki", "baki", "ethra", "balance"
+  ],
+  "today_words": ["ഇന്ന്", "ഇന്നത്തെ", "innu", "innathe", "today"],
+  "total_words": ["ആകെ", "മൊത്തം", "ടോട്ടൽ", "aake", "motham", "total"],
+  "undo_words": ["റദ്ദാക്കൂ", "നീക്കൂ", "കളയൂ", "അൺഡു", "undo", "cancel", "neekku"],
+  "yes_words": ["അതെ", "ശരി", "സേവ്", "വേണം", "athe", "sheri", "sari", "save", "yes", "ok"],
+  "no_words": ["ഇല്ല", "വേണ്ട", "റദ്ദാക്കൂ", "illa", "venda", "no", "cancel"],
+  "currency_words": ["രൂപ", "രൂപയ്ക്ക്", "രൂപയും", "രൂ", "roopa", "rupa", "rupees", "rs", "₹"],
+  "stop_words": [
+    "ക്ക്", "ന്", "യ്ക്", "ൽ", "നിന്ന്", "കണക്കിൽ", "കണക്ക്", "എഴുതൂ", "ഇടൂ", "ചെയ്യൂ", "എത്ര", "ആണ്", "രൂപ",
+    "kku", "nu", "kanakku", "ezhuthu", "ethra"
+  ],
+  "honorifics": ["ചേട്ടൻ", "ചേച്ചി", "ഭായ്", "സർ", "മാഡം", "ജി", "chettan", "chechi", "sir", "ji"],
+  "particles_giver_is_customer": ["തന്നു", "അടച്ചു", "നൽകി", "കൊടുത്തു", "thannu", "adachu", "paid"],
+  "particles_giver_is_shop": ["ക്ക്", "ന്", "യ്ക്ക്", "കൊടുത്തു_കട", "kku"],
+  "stop_words_session": ["നിർത്തൂ", "മതി", "കഴിഞ്ഞു", "stop", "mathi", "band"],
+  "choose_words": ["തിരഞ്ഞെടുക്കൂ", "നമ്പർ", "ഓപ്ഷൻ", "choose", "option", "number"],
+  "ordinal_words": ["ആദ്യത്തെ", "രണ്ടാമത്തെ", "മൂന്നാമത്തെ", "ഒന്ന്", "രണ്ട്", "മൂന്ന്", "onnu", "randu", "moonnu"],
+  "large_confirm_words": ["ഉറപ്പ്", "പക്കാ", "കൺഫേം", "urappu", "confirm"],
+  "language_names": ["മലയാളം", "ഇംഗ്ലീഷ്", "ഹിന്ദി", "തമിഴ്", "കന്നഡ", "തെലുങ്ക്", "മറാഠി", "ഗുജറാത്തി", "ബംഗാളി", "പഞ്ചാബി", "ഒഡിയ", "malayalam"],
+  "show_words": ["കാണിക്കൂ", "തുറക്കൂ", "kaanikku", "thurakku", "show", "open"],
+  "top_owed_words": ["കൂടുതൽ", "ഏറ്റവും", "ആർക്ക്", "ആരാണ്", "kooduthal", "aaru", "most", "top"],
+  "total_owed_words": ["ആകെ", "മൊത്തം", "ടോട്ടൽ", "aake", "motham", "total"],
+  "back_words": ["തിരികെ", "പിന്നോട്ട്", "back", "thirike"],
+  "correction_words": ["മാറ്റൂ", "തിരുത്തൂ", "പേര്", "തുക", "maattu", "change", "peru"],
+  "self_pronouns": ["ഞാൻ", "എന്റെ", "njan", "ente"],
+  "question_words": ["എത്ര", "എന്താണ്", "ethra"],
+  "wake_words": ["ഖാത", "കണക്ക്", "khata", "kanakku"],
+  "wake_greetings": ["ഹലോ", "നമസ്കാരം", "ഹേയ്", "hello", "hey"],
+  "trailing_confirm_words": ["അതെ", "ശരി", "സേവ്", "കൺഫേം", "ഉറപ്പ്", "yes", "save", "confirm"],
+  "ordinal_1": ["ഒന്ന്", "ആദ്യത്തെ", "onnu", "1", "one", "first"],
+  "ordinal_2": ["രണ്ട്", "രണ്ടാമത്തെ", "randu", "2", "two", "second"],
+  "ordinal_3": ["മൂന്ന്", "മൂന്നാമത്തെ", "moonnu", "3", "three", "third"],
+  "amount_required_payment_words": ["വന്നു", "കിട്ടി", "vannu", "kitti"]
+}

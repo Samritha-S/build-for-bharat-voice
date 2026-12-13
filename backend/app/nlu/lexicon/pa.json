@@ -1,0 +1,43 @@
+{
+  "credit_words": [
+    "ਉਧਾਰ", "ਉਧਾਰੀ", "ਬਾਕੀ", "ਕ੍ਰੈਡਿਟ", "ਲਿਖੋ", "ਪਾਓ", "udhar", "udhaar", "baki", "credit"
+  ],
+  "payment_words": [
+    "ਜਮ੍ਹਾ", "ਜਮਾ", "ਦਿੱਤੇ", "ਦਿੱਤਾ", "ਮਿਲੇ", "ਪੇਮੈਂਟ", "ਪੇਡ", "jama", "dite", "ditta", "mile", "paid", "payment"
+  ],
+  "balance_words": [
+    "ਬਾਕੀ", "ਹਿਸਾਬ", "ਬੈਲੰਸ", "ਕਿੰਨਾ", "ਕਿੰਨੇ", "baki", "baaki", "kinna", "kinne", "balance"
+  ],
+  "today_words": ["ਅੱਜ", "ਅੱਜ ਦਾ", "ਅੱਜ ਦੇ", "aaj", "ajj", "today"],
+  "total_words": ["ਕੁੱਲ", "ਟੋਟਲ", "ਸਾਰਾ", "ਹਿਸਾਬ", "kull", "total"],
+  "undo_words": ["ਰੱਦ", "ਹਟਾਓ", "ਮਿਟਾਓ", "ਅਨਡੂ", "undo", "cancel", "hatao"],
+  "yes_words": ["ਹਾਂ", "ਜੀ", "ਠੀਕ", "ਸੇਵ", "ਰੱਖੋ", "haan", "ha", "ji", "thik", "save", "yes", "ok"],
+  "no_words": ["ਨਹੀਂ", "ਨਾ", "ਰੱਦ", "nahi", "na", "no", "cancel"],
+  "currency_words": ["ਰੁਪਏ", "ਰੁਪਈਏ", "ਰੁ", "rupaye", "rupaiye", "rupees", "rs", "₹"],
+  "stop_words": [
+    "ਨੂੰ", "ਨੇ", "ਦਾ", "ਦੀ", "ਦੇ", "ਤੋਂ", "ਖਾਤੇ", "ਖਾਤਾ", "ਲਿਖੋ", "ਪਾਓ", "ਕਰੋ", "ਹੈ", "ਕਿੰਨਾ", "ਕਿੰਨੇ", "ਰੁਪਏ",
+    "nu", "ne", "da", "khata", "khate", "likho", "kinna", "kinne"
+  ],
+  "honorifics": ["ਭਾਈ", "ਵੀਰ", "ਭਾਜੀ", "ਜੀ", "ਚਾਚਾ", "ਮਾਮਾ", "ਸਰ", "bhai", "veer", "ji"],
+  "particles_giver_is_customer": ["ਨੇ", "ਦਿੱਤੇ", "ਦਿੱਤਾ", "ਮਿਲੇ", "ne", "dite", "paid"],
+  "particles_giver_is_shop": ["ਨੂੰ", "nu"],
+  "stop_words_session": ["ਰੁਕੋ", "ਬੰਦ", "ਬੱਸ", "ਹੋ", "ਗਿਆ", "stop", "bas", "band"],
+  "choose_words": ["ਚੁਣੋ", "ਨੰਬਰ", "ਵਿਕਲਪ", "choose", "option", "number"],
+  "ordinal_words": ["ਪਹਿਲਾ", "ਦੂਜਾ", "ਤੀਜਾ", "ਇੱਕ", "ਦੋ", "ਤਿੰਨ", "ikk", "do", "tinn"],
+  "large_confirm_words": ["ਪੱਕਾ", "ਕਨਫਰਮ", "pakka", "confirm"],
+  "language_names": ["ਪੰਜਾਬੀ", "ਅੰਗਰੇਜ਼ੀ", "ਹਿੰਦੀ", "ਤਮਿਲ", "ਕੰਨੜ", "ਤੇਲਗੂ", "ਮਲਿਆਲਮ", "ਮਰਾਠੀ", "ਗੁਜਰਾਤੀ", "ਬੰਗਾਲੀ", "ਉੜੀਆ", "punjabi"],
+  "show_words": ["ਦਿਖਾਓ", "ਖੋਲ੍ਹੋ", "dikhao", "kholo", "show", "open"],
+  "top_owed_words": ["ਸਭ", "ਤੋਂ", "ਵੱਧ", "ਜ਼ਿਆਦਾ", "ਕਿਸ", "vadd", "jyada", "most", "top"],
+  "total_owed_words": ["ਕੁੱਲ", "ਸਾਰਾ", "ਟੋਟਲ", "kull", "total"],
+  "back_words": ["ਪਿੱਛੇ", "ਵਾਪਸ", "back", "wapas"],
+  "correction_words": ["ਬਦਲੋ", "ਠੀਕ", "ਨਾਮ", "ਰਕਮ", "badlo", "change", "naam"],
+  "self_pronouns": ["ਮੈਂ", "ਮੇਰਾ", "main", "mera"],
+  "question_words": ["ਕਿੰਨਾ", "ਕਿੰਨੇ", "ਕੀ", "kinna", "kinne"],
+  "wake_words": ["ਖਾਤਾ", "ਖਾਤੇ", "ਵਹੀ", "khata", "khate"],
+  "wake_greetings": ["ਹੈਲੋ", "ਸਤ", "ਸ੍ਰੀ", "ਅਕਾਲ", "ਹੇ", "hello", "hey"],
+  "trailing_confirm_words": ["ਹਾਂ", "ਸੇਵ", "ਕਨਫਰਮ", "ਪੱਕਾ", "yes", "save", "confirm"],
+  "ordinal_1": ["ਇੱਕ", "ਪਹਿਲਾ", "ikk", "pehla", "1", "one", "first"],
+  "ordinal_2": ["ਦੋ", "ਦੂਜਾ", "do", "dooja", "2", "two", "second"],
+  "ordinal_3": ["ਤਿੰਨ", "ਤੀਜਾ", "tinn", "teeja", "3", "three", "third"],
+  "amount_required_payment_words": ["ਆਏ", "ਮਿਲੇ", "aaye", "mile"]
+}

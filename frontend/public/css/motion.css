@@ -291,3 +291,9 @@
     clip-path: var(--parchi-tear-polygon);
   }
 }
+
+html[data-data-saver="on"] .brass-seal[data-state="idle"],
+html[data-data-saver="on"] .seal-ring,
+html[data-data-saver="on"] .ledger-view-turn {
+  animation: none !important;
+}

@@ -4,31 +4,47 @@
  * Follows design.md 8.4, 8.5, 8.6, 8.8, 8.9 and voice-first-addendum.md 3.4.
  */
 
-/* Stepped hard paper-edge shadow wraps the clipped torn parchi without blur */
+/* Stepped hard paper-edge shadow wraps the refined perforated parchi */
 .parchi-slot {
   width: 100%;
   min-width: 0;
-  filter: var(--shadow-stepped-parchi-filter);
 }
 
 .parchi,
 .answer-slip {
+  position: relative;
   width: 100%;
   min-width: 0;
   background-color: var(--slip);
   background-image: var(--surface-paper);
   color: var(--ink);
-  border-top-left-radius: var(--radius-paper);
-  border-top-right-radius: var(--radius-paper);
-  border-top: 1px solid var(--paper-shade);
-  border-left: 1px solid var(--paper-shade);
-  border-right: 1px solid var(--paper-shade);
-  padding: var(--space-4) var(--space-4) calc(var(--space-4) + var(--space-3));
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-parchi);
+  box-shadow: var(--shadow-stepped-paper);
+  padding: var(--space-4) var(--space-4) calc(var(--space-4) + 14px);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  /* Torn zigzag bottom edge (design.md 8.3 & 8.4) */
-  clip-path: var(--parchi-tear-polygon);
+}
+
+/* Restrained perforated tear-off rule along the bottom stationery edge */
+.parchi::after,
+.answer-slip::after {
+  content: "";
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: 9px;
+  border-bottom: 1.5px dashed var(--parchi-perf-color);
+  pointer-events: none;
+}
+
+.biz-parchi > .parchi-status-note {
+  font-family: var(--font-serif);
+  font-size: var(--text-md);
+  color: var(--cloth);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--ledger-rule-line);
 }
 
 .parchi-header {
@@ -89,17 +105,25 @@
   min-height: var(--touch-min);
   min-width: var(--touch-min);
   padding: var(--space-1) var(--space-3);
-  background-color: transparent;
+  background-color: var(--control-bg);
   color: var(--ink);
-  border: 1px solid var(--ink-quiet-border);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-btn);
   cursor: pointer;
   font-size: var(--text-xs);
+  transition:
+    background-color var(--dur-ui) var(--ease-khata),
+    border-color var(--dur-ui) var(--ease-khata),
+    transform var(--dur-ui) var(--ease-khata);
 }
 
 .candidate-btn:hover {
   background-color: var(--paper-hover);
-  border-color: var(--ink);
+  border-color: var(--cloth);
+}
+
+.candidate-btn:active {
+  transform: translateY(1px);
 }
 
 /* Amount at 56px tabular figures with red (Udhaar) or green (Jama) left rule */
@@ -121,7 +145,7 @@
 .parchi-amount {
   max-width: 100%;
   font-family: var(--font-serif);
-  font-size: var(--text-display);
+  font-size: clamp(2rem, 10vw, 3.5rem);
   font-weight: 400;
   font-synthesis: none;
   font-variant-numeric: tabular-nums;
@@ -167,7 +191,7 @@
   transform: scaleX(1);
 }
 
-/* Rectangular 56px Save and Cancel buttons (3px radius — design.md 8.4) */
+/* Softly rounded stationery Save and Cancel buttons (8px radius) */
 .parchi-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -184,34 +208,70 @@
   border-radius: var(--radius-btn);
   font-size: var(--text-base);
   font-weight: 700;
+  line-height: 1.25;
+  white-space: normal;
   cursor: pointer;
-  padding: 0 var(--space-3);
+  padding: 6px var(--space-3);
+  transition:
+    background-color var(--dur-ui) var(--ease-khata),
+    border-color var(--dur-ui) var(--ease-khata),
+    transform var(--dur-ui) var(--ease-khata),
+    opacity var(--dur-ui) var(--ease-khata);
 }
 
 .btn-save {
-  background-color: var(--ink);
+  background-color: var(--cloth);
   color: var(--slip);
-  border: 2px solid var(--ink);
+  border: 2px solid var(--cloth);
 }
 
 .btn-save:hover:not(:disabled) {
-  opacity: 0.92;
+  background-color: var(--cloth-dark);
+  border-color: var(--cloth-dark);
+}
+
+.btn-save:active:not(:disabled),
+.btn-cancel:active:not(:disabled),
+.btn-type-udhaar:active:not(:disabled),
+.btn-type-jama:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .btn-cancel {
   background-color: transparent;
-  color: var(--ink);
-  border: 2px solid var(--ink);
+  color: var(--cloth);
+  border: 1.5px solid var(--control-border-hover);
 }
 
 .btn-cancel:hover:not(:disabled) {
   background-color: var(--paper-hover);
+  border-color: var(--cloth);
 }
 
 .btn-save:disabled,
-.btn-cancel:disabled {
-  opacity: 0.55;
-  cursor: default;
+.btn-cancel:disabled,
+.btn-type-udhaar:disabled,
+.btn-type-jama:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+@media (max-width: 599px) {
+  .parchi,
+  .answer-slip {
+    padding: var(--space-3) var(--space-3) calc(var(--space-3) + 14px);
+    gap: var(--space-2);
+  }
+
+  .parchi-actions {
+    gap: var(--space-2);
+  }
+
+  .btn-save,
+  .btn-cancel {
+    min-height: var(--control-height);
+    font-size: var(--text-xs);
+  }
 }
 
 /* ---- Quiet secondary clarify controls below the spoken question (addendum 3.4 & R23.2) ---- */
@@ -248,15 +308,15 @@
 }
 
 .parchi--clarify .btn-save {
-  color: var(--ink);
-  border: 1px solid var(--ink);
+  color: var(--cloth);
+  border: 1.5px solid var(--cloth);
 }
 
 .parchi--clarify .btn-cancel {
   align-self: flex-start;
   padding: 0 var(--space-3);
   color: var(--ink-muted);
-  border: 1px solid var(--ink-quiet-border);
+  border: 1.5px solid var(--control-border-hover);
 }
 
 .btn-type-udhaar:hover:not(:disabled),
@@ -290,24 +350,71 @@
   gap: var(--space-1);
 }
 
+.parchi-edit-input {
+  width: 100%;
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  background-color: var(--control-bg);
+  color: var(--ink);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.4;
+  transition:
+    border-color var(--dur-ui) var(--ease-khata),
+    background-color var(--dur-ui) var(--ease-khata),
+    box-shadow var(--dur-ui) var(--ease-khata);
+}
+
+.parchi-edit-input::placeholder {
+  color: var(--control-placeholder);
+}
+
+.parchi-edit-input:hover:not(:disabled) {
+  border-color: var(--control-border-hover);
+}
+
+select.parchi-edit-input {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 38px;
+  background-image: var(--surface-chevron);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+  cursor: pointer;
+}
+
 .inline-edit-input {
   width: 100%;
-  min-height: var(--touch-min);
-  padding: var(--space-1) var(--space-2);
-  background-color: var(--paper);
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  background-color: var(--control-bg);
   color: var(--ink);
-  border: 2px solid var(--ink);
-  border-radius: var(--radius-btn);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
   font-family: var(--font-serif);
   font-size: var(--text-lg);
   font-weight: 400;
   font-synthesis: none;
+  transition:
+    border-color var(--dur-ui) var(--ease-khata),
+    background-color var(--dur-ui) var(--ease-khata),
+    box-shadow var(--dur-ui) var(--ease-khata);
+}
+
+.inline-edit-input:hover:not(:disabled) {
+  border-color: var(--control-border-hover);
 }
 
 .parchi--clarify .inline-edit-input {
   border-width: 1px;
-  border-color: var(--ink-quiet-border);
-  font-size: var(--text-base);
+  border-color: var(--control-border);
+  font-family: var(--font-sans);
+  font-size: 16px;
 }
 
 /* ---- Balance & summary answer slip (design.md 8.8) ---- */

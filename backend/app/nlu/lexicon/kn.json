@@ -1,0 +1,44 @@
+{
+  "credit_words": [
+    "ಸಾಲ", "ಉದರಿ", "ಬಾಕಿ", "ಕ್ರೆಡಿಟ್", "ಬರೆಯಿರಿ", "ಹಾಕಿ", "saala", "sala", "udari", "credit"
+  ],
+  "payment_words": [
+    "ಜಮಾ", "ಕೊಟ್ಟರು", "ಕೊಟ್ಟಿದ್ದಾರೆ", "ಪಾವತಿ", "ಪೇಮೆಂಟ್", "ಸಂದಾಯ", "ಬಂತು", "ಕೊಟ್ಟೆ",
+    "jama", "kottaru", "kottidare", "bandhu", "paid", "payment"
+  ],
+  "balance_words": [
+    "ಬಾಕಿ", "ಲೆಕ್ಕ", "ಬ್ಯಾಲೆನ್ಸ್", "ಎಷ್ಟು", "baaki", "baki", "eshtu", "estu", "balance"
+  ],
+  "today_words": ["ಇಂದು", "ಇಂದಿನ", "ಇವತ್ತು", "ಇವತ್ತಿನ", "indu", "ivattu", "today"],
+  "total_words": ["ಒಟ್ಟು", "ಟೋಟಲ್", "ಲೆಕ್ಕ", "ottu", "motta", "total"],
+  "undo_words": ["ರದ್ದು", "ತೆಗೆದುಹಾಕಿ", "ಅಳಿಸಿ", "ಅನ್‌ಡು", "undo", "cancel", "thegi"],
+  "yes_words": ["ಹೌದು", "ಸರಿ", "ಉಳಿಸಿ", "ಸೇವ್", "houdu", "sari", "save", "yes", "ok"],
+  "no_words": ["ಇಲ್ಲ", "ಬೇಡ", "ರದ್ದು", "illa", "beda", "no", "cancel"],
+  "currency_words": ["ರೂಪಾಯಿ", "ರೂಪಾಯಿಗೆ", "ರೂಪಾಯಿಯನ್ನು", "ರೂ", "rupayi", "roopayi", "rupees", "rs", "₹"],
+  "stop_words": [
+    "ಗೆ", "ಕ್ಕೆ", "ನಿಗೆ", "ರಿಂದ", "ಖಾತೆ", "ಖಾತೆಯಲ್ಲಿ", "ಬರೆಯಿರಿ", "ಹಾಕಿ", "ಮಾಡಿ", "ಎಷ್ಟು", "ಇದೆ", "ರೂಪಾಯಿ",
+    "ge", "kke", "nige", "khate", "bari", "haaki", "eshtu", "ide"
+  ],
+  "honorifics": ["ಅಣ್ಣ", "ಅಕ್ಕ", "ಸರ್", "ಮೇಡಂ", "ಜಿ", "ಗಾರು", "anna", "akka", "sir", "ji"],
+  "particles_giver_is_customer": ["ಕೊಟ್ಟರು", "ಕೊಟ್ಟಿದ್ದಾರೆ", "ಕೊಟ್ಟ", "ನೀಡಿದರು", "kottaru", "paid"],
+  "particles_giver_is_shop": ["ಗೆ", "ಕ್ಕೆ", "ನಿಗೆ", "ge", "kke"],
+  "stop_words_session": ["ನಿಲ್ಲಿಸಿ", "ಸಾಕು", "ಮುಗಿಯಿತು", "stop", "saaku", "band"],
+  "choose_words": ["ಆಯ್ಕೆ", "ಸಂಖ್ಯೆ", "ನಂಬರ್", "choose", "option", "number"],
+  "ordinal_words": ["ಮೊದಲ", "ಎರಡನೇ", "ಮೂರನೇ", "ಒಂದು", "ಎರಡು", "ಮೂರು", "ondu", "eradu", "mooru"],
+  "large_confirm_words": ["ಖಚಿತ", "ಪಕ್ಕಾ", "ಕನ್ಫರ್ಮ್", "pakka", "confirm"],
+  "language_names": ["ಕನ್ನಡ", "ಇಂಗ್ಲಿಷ್", "ಹಿಂದಿ", "ತಮಿಳು", "ತೆಲುಗು", "ಮಲಯಾಳಂ", "ಮರಾಠಿ", "ಗುಜರಾತಿ", "ಬಂಗಾಳಿ", "ಪಂಜಾಬಿ", "ಒಡಿಯಾ", "kannada"],
+  "show_words": ["ತೋರಿಸಿ", "ತೆರೆಯಿರಿ", "torisi", "torsi", "show", "open"],
+  "top_owed_words": ["ಹೆಚ್ಚು", "ಅತಿ", "ಯಾರು", "ಯಾರಿಗೆ", "hechhu", "yaaru", "most", "top"],
+  "total_owed_words": ["ಒಟ್ಟು", "ಎಲ್ಲಾ", "ಟೋಟಲ್", "ottu", "total"],
+  "back_words": ["ಹಿಂದೆ", "ವಾಪಸ್", "back", "hinde"],
+  "correction_words": ["ಬದಲಾಯಿಸಿ", "ಸರಿಪಡಿಸಿ", "ಹೆಸರು", "ಮೊತ್ತ", "badalisi", "change", "hesaru"],
+  "self_pronouns": ["ನಾನು", "ನನ್ನ", "naanu", "nanna"],
+  "question_words": ["ಎಷ್ಟು", "ಏನು", "eshtu", "estu"],
+  "wake_words": ["ಖಾತೆ", "ಖಾತಾ", "ಲೆಕ್ಕ", "khata", "khate"],
+  "wake_greetings": ["ಹಲೋ", "ನಮಸ್ಕಾರ", "ಹೇ", "hello", "hey"],
+  "trailing_confirm_words": ["ಹೌದು", "ಸರಿ", "ಸೇವ್", "ಕನ್ಫರ್ಮ್", "ಪಕ್ಕಾ", "yes", "save", "confirm"],
+  "ordinal_1": ["ಒಂದು", "ಮೊದಲ", "ondu", "modala", "1", "one", "first"],
+  "ordinal_2": ["ಎರಡು", "ಎರಡನೇ", "eradu", "eradane", "2", "two", "second"],
+  "ordinal_3": ["ಮೂರು", "ಮೂರನೇ", "mooru", "moorane", "3", "three", "third"],
+  "amount_required_payment_words": ["ಬಂತು", "ಬಂದಿದೆ", "bantu", "bandide"]
+}

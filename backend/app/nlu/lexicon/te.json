@@ -1,0 +1,44 @@
+{
+  "credit_words": [
+    "అప్పు", "ఖాతా", "బాకీ", "క్రెడిట్", "రాయండి", "వేయండి", "appu", "baaki", "credit"
+  ],
+  "payment_words": [
+    "జమ", "ఇచ్చారు", "ఇచ్చాడు", "ఇచ్చాను", "చెల్లించారు", "పేమెంట్", "వచ్చింది", "కట్టారు",
+    "jama", "icharu", "iccharu", "kattaru", "vachindi", "paid", "payment"
+  ],
+  "balance_words": [
+    "బాకీ", "లెక్క", "బ్యాలెన్స్", "ఎంత", "baaki", "baki", "entha", "balance"
+  ],
+  "today_words": ["ఈరోజు", "నేడు", "నేటి", "ఈవేళ", "eroju", "eeroju", "today"],
+  "total_words": ["మొత్తం", "టోటల్", "లెక్క", "motham", "mottham", "total"],
+  "undo_words": ["రద్దు", "తీసేయండి", "తొలగించు", "అన్‌డూ", "undo", "cancel", "theesey"],
+  "yes_words": ["అవును", "సరే", "సేవ్", "పెట్టండి", "avunu", "sare", "save", "yes", "ok"],
+  "no_words": ["కాదు", "వద్దు", "రద్దు", "kaadu", "vaddu", "no", "cancel"],
+  "currency_words": ["రూపాయలు", "రూపాయి", "రూ", "rupayalu", "roopayalu", "rupees", "rs", "₹"],
+  "stop_words": [
+    "కు", "కి", "గారికి", "నుండి", "ఖాతాలో", "ఖాతా", "రాయండి", "వేయండి", "చేయండి", "ఎంత", "ఉంది", "రూపాయలు",
+    "ku", "ki", "gariki", "khata", "rayandi", "entha", "undi"
+  ],
+  "honorifics": ["అన్న", "అక్క", "గారు", "సార్", "మేడం", "జీ", "anna", "garu", "sir", "ji"],
+  "particles_giver_is_customer": ["ఇచ్చారు", "ఇచ్చాడు", "చెల్లించారు", "కట్టారు", "icharu", "kattaru", "paid"],
+  "particles_giver_is_shop": ["కు", "కి", "గారికి", "ku", "ki"],
+  "stop_words_session": ["ఆపండి", "చాలు", "అయిపోయింది", "stop", "chaalu", "band"],
+  "choose_words": ["ఎంచుకోండి", "నంబర్", "ఆప్షన్", "choose", "option", "number"],
+  "ordinal_words": ["మొదటి", "రెండవ", "మూడవ", "ఒకటి", "రెండు", "మూడు", "okati", "rendu_te", "moodu"],
+  "large_confirm_words": ["ఖచ్చితంగా", "పక్కా", "కన్ఫర్మ్", "pakka", "confirm"],
+  "language_names": ["తెలుగు", "ఇంగ్లీష్", "హిందీ", "తమిళం", "కన్నడ", "మలయాళం", "మరాఠీ", "గుజరాతీ", "బెంగాలీ", "పంజాబీ", "ఒడియా", "telugu"],
+  "show_words": ["చూపించు", "చూపించండి", "తెరవండి", "chupinchu", "teravandi", "show", "open"],
+  "top_owed_words": ["ఎక్కువ", "అత్యధికం", "ఎవరు", "ఎవరికి", "ekkuva", "evaru", "most", "top"],
+  "total_owed_words": ["మొత్తం", "అంతా", "టోటల్", "motham", "total"],
+  "back_words": ["వెనక్కి", "తిరిగి", "back", "venakki"],
+  "correction_words": ["మార్చండి", "సరిచేయండి", "పేరు", "మొత్తం", "marchandi", "change", "peru"],
+  "self_pronouns": ["నేను", "నా", "nenu", "naa"],
+  "question_words": ["ఎంత", "ఏమిటి", "entha"],
+  "wake_words": ["ఖాతా", "లెక్క", "khata"],
+  "wake_greetings": ["హలో", "నమస్కారం", "హే", "hello", "hey"],
+  "trailing_confirm_words": ["అవును", "సరే", "సేవ్", "కన్ఫర్మ్", "పక్కా", "yes", "save", "confirm"],
+  "ordinal_1": ["ఒకటి", "మొదటి", "okati", "modati", "1", "one", "first"],
+  "ordinal_2": ["రెండు", "రెండవ", "rendu_te", "rendava", "2", "two", "second"],
+  "ordinal_3": ["మూడు", "మూడవ", "moodu", "moodava", "3", "three", "third"],
+  "amount_required_payment_words": ["వచ్చింది", "వచ్చాయి", "vachindi", "vachayi"]
+}

@@ -1,0 +1,317 @@
+{
+  "credit_words": [
+    "বাকি",
+    "বাকী",
+    "ধার",
+    "উধার",
+    "ক্রেডিট",
+    "লিখে",
+    "রাখো",
+    "baki",
+    "dhar",
+    "udhar",
+    "credit"
+  ],
+  "payment_words": [
+    "জমা",
+    "পেমেন্ট",
+    "দিয়েছে",
+    "দিয়েছেন",
+    "দিল",
+    "দিয়েছে",
+    "দিয়েছেন",
+    "পাই",
+    "পেয়েছি",
+    "joma",
+    "jama",
+    "diyechhe",
+    "dilo",
+    "paid",
+    "payment"
+  ],
+  "balance_words": [
+    "বাকি",
+    "বাকী",
+    "হিসাব",
+    "ব্যালেন্স",
+    "পাওনা",
+    "কত",
+    "koto",
+    "baki",
+    "balance",
+    "hisab"
+  ],
+  "today_words": [
+    "আজ",
+    "আজকের",
+    "আজকে",
+    "aaj",
+    "ajker",
+    "today"
+  ],
+  "total_words": [
+    "মোট",
+    "টোটাল",
+    "সব",
+    "হিসাব",
+    "mot",
+    "total"
+  ],
+  "undo_words": [
+    "বাতিল",
+    "মুছে",
+    "আগেরটা",
+    "হটাও",
+    "আনডু",
+    "undo",
+    "cancel",
+    "remove"
+  ],
+  "yes_words": [
+    "হ্যাঁ",
+    "হাঁ",
+    "ঠিক",
+    "হয়েছে",
+    "সেভ",
+    "রাখো",
+    "haan",
+    "ha",
+    "thik",
+    "save",
+    "yes",
+    "ok"
+  ],
+  "no_words": [
+    "না",
+    "নয়",
+    "থাক",
+    "বাতিল",
+    "na",
+    "no",
+    "cancel"
+  ],
+  "currency_words": [
+    "টাকা",
+    "রুপি",
+    "রুপিয়া",
+    "taka",
+    "rupees",
+    "rs",
+    "₹"
+  ],
+  "stop_words": [
+    "কে",
+    "র",
+    "এর",
+    "থেকে",
+    "কাছে",
+    "খাতায়",
+    "খাতা",
+    "লিখে",
+    "দাও",
+    "দিন",
+    "করো",
+    "কত",
+    "হয়েছে",
+    "আছে",
+    "টাকা",
+    "er",
+    "ke",
+    "theke",
+    "khata",
+    "khatay",
+    "likhe",
+    "dao",
+    "koto",
+    "নামে",
+    "লিখুন"
+  ],
+  "honorifics": [
+    "দা",
+    "দাদা",
+    "দিদি",
+    "ভাই",
+    "বাবু",
+    "জি",
+    "সাহেব",
+    "da",
+    "dada",
+    "didi",
+    "bhai",
+    "ji"
+  ],
+  "particles_giver_is_customer": [
+    "দিয়েছে",
+    "দিয়েছেন",
+    "দিল",
+    "দিয়েছে",
+    "দিয়ে",
+    "diyechhe",
+    "dilo",
+    "paid"
+  ],
+  "particles_giver_is_shop": [
+    "কে",
+    "দিলাম",
+    "diyechi",
+    "ke"
+  ],
+  "stop_words_session": [
+    "থামো",
+    "বন্ধ",
+    "ব্যাস",
+    "হয়ে",
+    "গেছে",
+    "stop",
+    "bas",
+    "band"
+  ],
+  "choose_words": [
+    "বেছে",
+    "নম্বর",
+    "অপশন",
+    "choose",
+    "option",
+    "number"
+  ],
+  "ordinal_words": [
+    "প্রথম",
+    "দ্বিতীয়",
+    "তৃতীয়",
+    "এক",
+    "দুই",
+    "তিন",
+    "prothom",
+    "ek",
+    "dui",
+    "tin"
+  ],
+  "large_confirm_words": [
+    "পাকা",
+    "নিশ্চিত",
+    "কনফার্ম",
+    "pakka",
+    "confirm"
+  ],
+  "language_names": [
+    "বাংলা",
+    "ইংরেজি",
+    "হিন্দি",
+    "তামিল",
+    "কন্নড়",
+    "তেলুগু",
+    "মালয়ালম",
+    "মারাঠি",
+    "গুজরাটি",
+    "পাঞ্জাবি",
+    "ওড়িয়া",
+    "bengali",
+    "bangla"
+  ],
+  "show_words": [
+    "দেখাও",
+    "খোলো",
+    "দেখান",
+    "dekhao",
+    "kholo",
+    "show",
+    "open"
+  ],
+  "top_owed_words": [
+    "সবচেয়ে",
+    "বেশি",
+    "কার",
+    "কাছে",
+    "top",
+    "most",
+    "beshi",
+    "kar"
+  ],
+  "total_owed_words": [
+    "মোট",
+    "সর্বমোট",
+    "সব",
+    "total",
+    "mot"
+  ],
+  "back_words": [
+    "পিছনে",
+    "ফিরে",
+    "যাও",
+    "back",
+    "phire"
+  ],
+  "correction_words": [
+    "বদলাও",
+    "নাম",
+    "পরিমাণ",
+    "change",
+    "correct",
+    "naam"
+  ],
+  "self_pronouns": [
+    "আমি",
+    "আমার",
+    "ami",
+    "amar"
+  ],
+  "question_words": [
+    "কত",
+    "কী",
+    "koto"
+  ],
+  "wake_words": [
+    "খাতা",
+    "খাতায়",
+    "খাতাটা",
+    "বহি",
+    "khata"
+  ],
+  "wake_greetings": [
+    "হ্যালো",
+    "শুনুন",
+    "এই",
+    "hello",
+    "hey"
+  ],
+  "trailing_confirm_words": [
+    "হ্যাঁ",
+    "সেভ",
+    "কনফার্ম",
+    "পাকা",
+    "yes",
+    "save",
+    "confirm"
+  ],
+  "ordinal_1": [
+    "এক",
+    "প্রথম",
+    "ek",
+    "prothom",
+    "1",
+    "one",
+    "first"
+  ],
+  "ordinal_2": [
+    "দুই",
+    "দ্বিতীয়",
+    "dui",
+    "2",
+    "two",
+    "second"
+  ],
+  "ordinal_3": [
+    "তিন",
+    "তৃতীয়",
+    "tin",
+    "3",
+    "three",
+    "third"
+  ],
+  "amount_required_payment_words": [
+    "এসেছে",
+    "পেলাম",
+    "eseche",
+    "pelam"
+  ]
+}

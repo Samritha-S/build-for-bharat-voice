@@ -4,5 +4,8 @@
   "private": true,
   "scripts": {
     "build": "node scripts/vercel_build.mjs"
+  },
+  "dependencies": {
+    "sarvamai": "^1.1.23"
   }
 }

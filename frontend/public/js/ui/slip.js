@@ -13,18 +13,21 @@
  * - Strictly uses document.createElement and textContent (never innerHTML).
  */
 
-import { formatRupees } from "../format.js";
+import { formatNumber, formatRupees } from "../format.js";
 import { getLanguage, t } from "../i18n.js";
 import {
   STATES,
   beginParchiInlineEdit,
+  cancelBusinessDraft,
   cancelCurrentParchi,
+  confirmBusinessDraft,
   confirmCurrentParchi,
   openCustomerLedger,
   selectBalanceCandidate,
   selectParchiCandidate,
   submitClarifyingSlot,
   subscribe,
+  updateBusinessDraft,
   updateParchiFields,
 } from "../state.js";
 
@@ -62,6 +65,10 @@ function createUndoParchiView() {
   const retryEl = document.createElement("p");
   retryEl.className = "parchi-retry-hint is-hidden";
   box.appendChild(retryEl);
+
+  const voiceAttrEl = document.createElement("p");
+  voiceAttrEl.className = "parchi-voice-attr is-hidden";
+  box.appendChild(voiceAttrEl);
 
   // H2: Plain shrinking line for guarded 3-second quick-save veto (transform: scaleX, no gradient)
   const vetoWrap = document.createElement("div");
@@ -112,6 +119,14 @@ function createUndoParchiView() {
       } else {
         retryEl.textContent = "";
         retryEl.classList.add("is-hidden");
+      }
+
+      const attr = parchi.voice_attribution || "voice_id_unavailable";
+      if (parchi.source === "voice" || attr !== "voice_id_unavailable") {
+        voiceAttrEl.textContent = `${t("parchi_voice_attr_label")}: ${t(`voice_attr_${attr}`)}`;
+        voiceAttrEl.classList.remove("is-hidden");
+      } else {
+        voiceAttrEl.classList.add("is-hidden");
       }
 
       if (parchi.vetoActive) {
@@ -323,6 +338,10 @@ function createEntryParchiView(initialParchi) {
   retryEl.className = "parchi-retry-hint is-hidden";
   box.appendChild(retryEl);
 
+  const voiceAttrEl = document.createElement("p");
+  voiceAttrEl.className = "parchi-voice-attr is-hidden";
+  box.appendChild(voiceAttrEl);
+
   // H2: Plain shrinking line for guarded 3-second quick-save veto (transform: scaleX, no gradient)
   const vetoWrap = document.createElement("div");
   vetoWrap.className = "parchi-veto-track is-hidden";
@@ -428,6 +447,14 @@ function createEntryParchiView(initialParchi) {
       } else {
         retryEl.textContent = "";
         retryEl.classList.add("is-hidden");
+      }
+
+      const attr = parchi.voice_attribution || "voice_id_unavailable";
+      if (parchi.source === "voice" || attr !== "voice_id_unavailable") {
+        voiceAttrEl.textContent = `${t("parchi_voice_attr_label")}: ${t(`voice_attr_${attr}`)}`;
+        voiceAttrEl.classList.remove("is-hidden");
+      } else {
+        voiceAttrEl.classList.add("is-hidden");
       }
 
       if (parchi.vetoActive) {
@@ -542,6 +569,10 @@ function createClarifyingView(missingSlot) {
   const retryEl = document.createElement("p");
   retryEl.className = "parchi-retry-hint is-hidden";
   box.appendChild(retryEl);
+
+  const voiceAttrEl = document.createElement("p");
+  voiceAttrEl.className = "parchi-voice-attr is-hidden";
+  box.appendChild(voiceAttrEl);
 
   const examplesBox = document.createElement("div");
   examplesBox.className = "clarify-examples is-hidden";
@@ -795,10 +826,241 @@ function computeViewKey(st) {
     const firstMissing = st.pending.missing?.[0] || "type";
     return `clarify:${st.pending.id}:${firstMissing}`;
   }
+  if (st.businessDraft) {
+    return `biz:${st.businessDraft.kind}:${st.businessDraft.clientRequestId || st.businessDraft.deliveryId || ""}:${lang}`;
+  }
   if (st.phase === STATES.ANSWERING && st.answer) {
     return `answer:${st.answer.kind}:${st.answer.customerId ?? st.answer.displayName ?? ""}:${st.answer.found}:${lang}`;
   }
   return "empty";
+}
+
+function createBusinessDraftView(initialDraft) {
+  const box = document.createElement("article");
+  box.className = "parchi biz-parchi";
+
+  const title = document.createElement("p");
+  title.className = "parchi-status-note";
+  box.appendChild(title);
+
+  const body = document.createElement("div");
+  body.className = "biz-parchi-body";
+  box.appendChild(body);
+
+  const actions = document.createElement("div");
+  actions.className = "parchi-actions";
+
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "btn-save";
+  saveBtn.textContent =
+    initialDraft.kind === "DELIVERY_PROMISE_OFFER" ? t("btn_add_to_promises") : t("save");
+  saveBtn.addEventListener("click", () => {
+    confirmBusinessDraft();
+  });
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "btn-cancel";
+  cancelBtn.textContent =
+    initialDraft.kind === "DELIVERY_PROMISE_OFFER" ? t("btn_skip") : t("cancel");
+  cancelBtn.addEventListener("click", () => {
+    cancelBusinessDraft();
+  });
+
+  actions.append(saveBtn, cancelBtn);
+  box.appendChild(actions);
+
+  function addField(labelText, value, onInput, type = "text") {
+    const wrap = document.createElement("label");
+    wrap.className = "biz-field";
+    const lbl = document.createElement("span");
+    lbl.className = "biz-field-label";
+    lbl.textContent = labelText;
+    const input = document.createElement("input");
+    input.type = type;
+    input.className = "parchi-edit-input";
+    input.value = value ?? "";
+    input.addEventListener("input", () => onInput(input.value));
+    wrap.append(lbl, input);
+    body.appendChild(wrap);
+  }
+
+  function translatePromiseStatus(status) {
+    const map = {
+      pending: "status_pending",
+      partially_fulfilled: "status_partially_fulfilled",
+      fulfilled: "status_fulfilled",
+      overdue: "status_overdue",
+      cancelled: "status_cancelled",
+      disputed: "status_disputed",
+    };
+    return map[status] ? t(map[status]) : status;
+  }
+
+  function renderBody(d) {
+    body.replaceChildren();
+    if (d.kind === "ADD_PROMISE") {
+      title.textContent = t("parchi_confirm_promise");
+      addField(t("field_party"), d.party_name, (v) =>
+        updateBusinessDraft({ party_name: v })
+      );
+      addField(t("field_description"), d.description, (v) =>
+        updateBusinessDraft({ description: v })
+      );
+      addField(t("field_item_optional"), d.item_name, (v) =>
+        updateBusinessDraft({ item_name: v })
+      );
+      addField(
+        t("field_quantity_optional"),
+        d.quantity,
+        (v) => updateBusinessDraft({ quantity: v }),
+        "number"
+      );
+      addField(
+        t("field_amount_optional"),
+        d.amount,
+        (v) => updateBusinessDraft({ amount: v }),
+        "number"
+      );
+      addField(t("field_due_condition"), d.due_condition, (v) =>
+        updateBusinessDraft({ due_condition: v })
+      );
+    } else if (d.kind === "UPDATE_PROMISE") {
+      title.textContent = t("parchi_update_promise");
+      const matches = d.matches || [];
+      if (matches.length === 0) {
+        const p = document.createElement("p");
+        p.className = "biz-parchi-note";
+        p.textContent = t("parchi_no_matching_promise");
+        body.appendChild(p);
+      } else {
+        matches.forEach((m) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className =
+            d.selectedId === m.id ? "biz-choice-btn is-selected" : "biz-choice-btn";
+          btn.textContent = `${m.party_name}: ${m.description} (${translatePromiseStatus(m.status)})`;
+          btn.addEventListener("click", () => {
+            updateBusinessDraft({ selectedId: m.id });
+            renderBody({ ...d, selectedId: m.id });
+          });
+          body.appendChild(btn);
+        });
+        addField(
+          t("field_fulfilled_qty_delta"),
+          d.fulfilled_quantity_delta,
+          (v) => updateBusinessDraft({ fulfilled_quantity_delta: v }),
+          "number"
+        );
+      }
+    } else if (d.kind === "ADD_LOST_SALE") {
+      title.textContent = t("parchi_confirm_lost_sale");
+      addField(t("field_product"), d.product_name, (v) =>
+        updateBusinessDraft({ product_name: v })
+      );
+      addField(
+        t("field_customers_count"),
+        d.customer_count,
+        (v) => updateBusinessDraft({ customer_count: v }),
+        "number"
+      );
+      addField(
+        t("field_requested_qty_optional"),
+        d.requested_quantity,
+        (v) => updateBusinessDraft({ requested_quantity: v }),
+        "number"
+      );
+      const wrap = document.createElement("label");
+      wrap.className = "biz-field";
+      const lbl = document.createElement("span");
+      lbl.className = "biz-field-label";
+      lbl.textContent = t("field_reason");
+      const sel = document.createElement("select");
+      sel.className = "parchi-edit-input";
+      const reasons = [
+        ["out_of_stock", t("reason_out_of_stock")],
+        ["not_stocked", t("reason_not_stocked")],
+        ["brand_unavailable", t("reason_brand_unavailable")],
+        ["quantity_unavailable", t("reason_quantity_unavailable")],
+        ["supplier_unavailable", t("reason_supplier_unavailable")],
+        ["price_rejection", t("reason_price_rejection")],
+        ["other", t("reason_other")],
+      ];
+      reasons.forEach(([val, label]) => {
+        const opt = document.createElement("option");
+        opt.value = val;
+        opt.textContent = label;
+        if (val === d.reason) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      sel.addEventListener("change", () =>
+        updateBusinessDraft({ reason: sel.value })
+      );
+      wrap.append(lbl, sel);
+      body.appendChild(wrap);
+    } else if (d.kind === "AUDIT_DELIVERY") {
+      title.textContent = t("parchi_confirm_delivery");
+      addField(t("field_supplier_name"), d.supplier_name, (v) =>
+        updateBusinessDraft({ supplier_name: v })
+      );
+      const list = document.createElement("div");
+      list.className = "biz-audit-preview";
+      (d.items || []).forEach((it) => {
+        const row = document.createElement("p");
+        row.className = "biz-audit-line";
+        const issues = [];
+        if (it.missing_quantity > 0) {
+          issues.push(t("count_missing", { count: formatNumber(it.missing_quantity) }));
+        }
+        if (it.damaged_quantity > 0) {
+          issues.push(t("count_damaged", { count: formatNumber(it.damaged_quantity) }));
+        }
+        if (it.excess_quantity > 0) {
+          issues.push(t("count_excess", { count: formatNumber(it.excess_quantity) }));
+        }
+        row.textContent = issues.length
+          ? t("parchi_audit_line_issues", {
+              product: it.product_name,
+              expected: it.expected_quantity,
+              received: it.received_quantity,
+              issues: issues.join(", "),
+            })
+          : t("parchi_audit_line_ok", {
+              product: it.product_name,
+              expected: it.expected_quantity,
+              received: it.received_quantity,
+            });
+        list.appendChild(row);
+      });
+      body.appendChild(list);
+    } else if (d.kind === "DELIVERY_PROMISE_OFFER") {
+      title.textContent = t("parchi_offer_delivery_promises");
+      const msg = document.createElement("p");
+      msg.className = "biz-parchi-note";
+      msg.textContent = t("parchi_offer_commitments_msg", {
+        supplier: d.supplierName,
+        missing: formatNumber(d.missingCount),
+        damaged: formatNumber(d.damagedCount),
+      });
+      body.appendChild(msg);
+    }
+  }
+
+  renderBody(initialDraft);
+
+  return {
+    dom: box,
+    update(st) {
+      const isBusy = st.phase === STATES.SAVING;
+      saveBtn.textContent =
+        initialDraft.kind === "DELIVERY_PROMISE_OFFER" ? t("btn_add_to_promises") : t("save");
+      cancelBtn.textContent =
+        initialDraft.kind === "DELIVERY_PROMISE_OFFER" ? t("btn_skip") : t("cancel");
+      saveBtn.disabled = isBusy;
+      cancelBtn.disabled = isBusy;
+    },
+  };
 }
 
 export function initSlip() {
@@ -887,6 +1149,8 @@ export function initSlip() {
           st.parchi.kind === "undo"
             ? createUndoParchiView()
             : createEntryParchiView(st.parchi);
+      } else if (st.businessDraft) {
+        activeView = createBusinessDraftView(st.businessDraft);
       } else if (st.pending) {
         const firstMissing = st.pending.missing?.[0] || "type";
         activeView = createClarifyingView(firstMissing);

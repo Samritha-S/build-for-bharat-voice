@@ -1,0 +1,42 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      sarvamai:
+        specifier: ^1.1.23
+        version: 1.1.23
+
+packages:
+
+  sarvamai@1.1.23:
+    resolution: {integrity: sha512-7qbnCBehMnU9P30Pi396r+shcZOjTxcAgo/aWNpJibJ1+XAhkmU/xIDG9P6iQPnWK0pLWD9iB5JvsNkJJK7+Mg==}
+    engines: {node: '>=18.0.0'}
+
+  ws@8.23.2:
+    resolution: {integrity: sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
+snapshots:
+
+  sarvamai@1.1.23:
+    dependencies:
+      ws: 8.23.2
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  ws@8.23.2: {}

@@ -17,9 +17,17 @@ dist/
 # Environment & secrets (never commit a real .env)
 .env
 .env.local
+.env*
+!.env.example
+*.pem
+*.key
+
+# Local databases & backups
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+backups/
 
 # Logs
 *.log
-
-.vercel
-.env*

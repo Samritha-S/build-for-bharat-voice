@@ -14,43 +14,45 @@
   z-index: 2;
   width: 100%;
   min-width: 0;
-  background-color: var(--paper);
+  background-color: var(--ledger-paper-bg);
   background-image: var(--surface-ledger-ruled);
   background-repeat: repeat;
-  background-position: 0 var(--space-5), 0 0;
+  background-size: 16px var(--ledger-rule-spacing), 32px 32px;
+  background-position: 0 var(--ledger-pad-top-desktop), 0 0;
+  background-attachment: local;
   color: var(--ink);
-  padding: var(--space-5) var(--space-5) var(--space-6) var(--space-8);
+  padding: var(--ledger-pad-top-desktop) var(--space-5) var(--space-6) var(--space-8);
   box-shadow: var(--shadow-ledger-seam-stacked);
 }
 
-/* Full-height double red bahi-khata vertical margin */
+/* Full-height double red bahi-khata vertical margin (shared across all 5 chapters) */
 .ledger-page::before {
   content: "";
   position: absolute;
   top: 0;
   bottom: 0;
-  left: var(--space-6);
-  width: 4px;
-  border-left: 1px solid var(--rule);
-  border-right: 1px solid var(--rule);
+  left: var(--ledger-margin-left-desktop);
+  width: var(--ledger-margin-width);
+  border-left: var(--ledger-margin-thickness) solid var(--ledger-rule-strong);
+  border-right: var(--ledger-margin-thickness) solid var(--ledger-rule-strong);
   pointer-events: none;
 }
 
 @media (min-width: 900px) {
   .ledger-page {
     box-shadow: var(--shadow-ledger-seam-desktop);
-    padding: var(--space-5) var(--space-6) var(--space-6) var(--space-8);
+    padding: var(--ledger-pad-top-desktop) var(--space-6) var(--space-6) var(--space-8);
   }
 }
 
 @media (max-width: 599px) {
   .ledger-page {
-    background-position: 0 var(--space-4), 0 0;
-    padding: var(--space-4) var(--space-4) var(--space-5) calc(var(--space-6) + var(--space-1));
+    background-position: 0 var(--ledger-pad-top-mobile), 0 0;
+    padding: var(--ledger-pad-top-mobile) var(--space-3) calc(76px + env(safe-area-inset-bottom, 0px)) calc(var(--space-5) + var(--space-1));
   }
 
   .ledger-page::before {
-    left: var(--space-4);
+    left: var(--ledger-margin-left-mobile);
   }
 }
 
@@ -279,21 +281,31 @@
 
 .sample-khata-btn,
 .back-customers-btn {
-  min-height: var(--touch-min);
+  min-height: var(--control-height-compact);
   min-width: var(--touch-min);
-  padding: var(--space-2) var(--space-3);
-  background-color: transparent;
+  padding: 0 var(--space-3);
+  background-color: var(--control-bg);
   color: var(--ink);
-  border: 1px solid var(--ink);
+  border: 1.5px solid var(--control-border-hover);
   border-radius: var(--radius-btn);
   cursor: pointer;
   font-size: var(--text-xs);
   font-weight: 700;
+  transition:
+    background-color var(--dur-ui) var(--ease-khata),
+    border-color var(--dur-ui) var(--ease-khata),
+    transform var(--dur-ui) var(--ease-khata);
 }
 
 .sample-khata-btn:hover,
 .back-customers-btn:hover {
-  background-color: var(--paper-hover);
+  background-color: var(--control-bg-focus);
+  border-color: var(--cloth);
+}
+
+.sample-khata-btn:active,
+.back-customers-btn:active {
+  transform: translateY(1px);
 }
 
 /* ---- Customer detail 5-column khata table inside horizontal scroll container ---- */

@@ -1,12 +1,26 @@
-"""Text normalization utilities for English, Hindi (Devanagari), and Tamil."""
+"""Text normalization utilities for English and Indian scripts."""
 
 import re
 import unicodedata
 
-# Map Devanagari (U+0966..U+096F) and Tamil (U+0BE6..U+0BEF) digits to ASCII.
+# Map Indic script digits to ASCII 0-9:
+# Devanagari (0966-096F), Bengali (09E6-09EF), Gurmukhi (0A66-0A6F),
+# Gujarati (0AE6-0AEF), Odia (0B66-0B6F), Tamil (0BE6-0BEF),
+# Telugu (0C66-0C6F), Kannada (0CE6-0CEF), Malayalam (0D66-0D6F),
+# Arabic-Indic (0660-0669), Extended Arabic-Indic (06F0-06F9).
 _NATIVE_DIGIT_MAP = str.maketrans(
-    "०१२३४५६७८९௦௧௨௩௪௫௬௭௮௯",
-    "01234567890123456789",
+    "०१२३४५६७८९"
+    "০১২৩৪৫৬৭৮৯"
+    "੦੧੨੩੪੫੬੭੮੯"
+    "૦૧૨૩૪૫૬૭૮૯"
+    "୦୧୨୩୪୫୬୭୮୯"
+    "௦௧௨௩௪௫௬௭௮௯"
+    "౦౧౨౩౪౫౬౭౮౯"
+    "೦೧೨೩೪೫೬೭೮೯"
+    "൦൧൨൩൪൫൬൭൮൯"
+    "٠١٢٣٤٥٦٧٨٩"
+    "۰۱۲۳۴۵۶۷۸۹",
+    "0123456789" * 11,
 )
 
 # Remove thousands commas inside digit sequences, e.g. 1,500 or 1,00,000 -> 1500 / 100000.
@@ -16,13 +30,40 @@ _THOUSANDS_COMMA_RE = re.compile(r"(?<=\d),(?=\d)")
 _RUPEE_RE = re.compile(r"₹")
 
 # Separate leading/trailing digit runs from attached Latin/Indic letters if needed,
-# e.g. "200rs" -> "200 rs", "200ரூபாய்" -> "200 ரூபாய்".
-_DIGIT_WORD_BOUNDARY_RE = re.compile(r"(\d)([a-zA-Z\u0900-\u097F\u0B80-\u0BFF])")
-_WORD_DIGIT_BOUNDARY_RE = re.compile(r"([a-zA-Z\u0900-\u097F\u0B80-\u0BFF])(\d)")
+# e.g. "200rs" -> "200 rs", "200ரூபாய்" -> "200 ரூபாய்", "200ರೂ" -> "200 ರೂ".
+_DIGIT_WORD_BOUNDARY_RE = re.compile(r"(\d)([a-zA-Z\u0900-\u0D7F])")
+_WORD_DIGIT_BOUNDARY_RE = re.compile(r"([a-zA-Z\u0900-\u0D7F])(\d)")
 
-# Separate Latin letters from adjacent Tamil letters ("rsரூபாய்" -> "rs ரூபாய்").
-_LATIN_TAMIL_BOUNDARY_RE = re.compile(r"([a-zA-Z])([\u0B80-\u0BFF])")
-_TAMIL_LATIN_BOUNDARY_RE = re.compile(r"([\u0B80-\u0BFF])([a-zA-Z])")
+# Separate Latin letters from adjacent Indic script letters ("rsரூபாய்" -> "rs ரூபாய்").
+_LATIN_INDIC_BOUNDARY_RE = re.compile(r"([a-zA-Z])([\u0900-\u0D7F])")
+_INDIC_LATIN_BOUNDARY_RE = re.compile(r"([\u0900-\u0D7F])([a-zA-Z])")
+
+_SCRIPT_LANG_RANGES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("\u0980", "\u09FF", ("bn-IN",)),
+    ("\u0A00", "\u0A7F", ("pa-IN",)),
+    ("\u0A80", "\u0AFF", ("gu-IN",)),
+    ("\u0B00", "\u0B7F", ("od-IN",)),
+    ("\u0B80", "\u0BFF", ("ta-IN",)),
+    ("\u0C00", "\u0C7F", ("te-IN",)),
+    ("\u0C80", "\u0CFF", ("kn-IN",)),
+    ("\u0D00", "\u0D7F", ("ml-IN",)),
+    ("\u0900", "\u097F", ("hi-IN", "mr-IN")),
+)
+
+
+def detect_script_languages(text: str) -> list[str]:
+    """Return candidate KHATA language codes matching Indic scripts present in `text`."""
+    if not text:
+        return []
+    found: list[str] = []
+    for ch in text:
+        for lo, hi, langs in _SCRIPT_LANG_RANGES:
+            if lo <= ch <= hi:
+                for lg in langs:
+                    if lg not in found:
+                        found.append(lg)
+                break
+    return found
 
 
 def fold_tamil_variants(token: str) -> str:
@@ -47,15 +88,15 @@ def fold_tamil_variants(token: str) -> str:
 
 
 def normalize_text(text: str) -> str:
-    """Normalize raw speech transcript text.
+    """Normalize raw speech transcript text across English and Indic scripts.
 
     Steps:
     1. Unicode NFC normalization.
     2. Lowercase Latin characters.
-    3. Convert Devanagari and Tamil digits to ASCII 0-9.
+    3. Convert native Indic script digits to ASCII 0-9.
     4. Remove thousands commas inside numbers.
     5. Pad ₹ and strip punctuation while preserving Indic combining marks.
-    6. Collapse extra whitespace.
+    6. Separate digits/Latin from adjacent Indic scripts and collapse whitespace.
     """
     if not text:
         return ""
@@ -82,8 +123,8 @@ def normalize_text(text: str) -> str:
     s = "".join(cleaned_chars)
     s = _DIGIT_WORD_BOUNDARY_RE.sub(r"\1 \2", s)
     s = _WORD_DIGIT_BOUNDARY_RE.sub(r"\1 \2", s)
-    s = _LATIN_TAMIL_BOUNDARY_RE.sub(r"\1 \2", s)
-    s = _TAMIL_LATIN_BOUNDARY_RE.sub(r"\1 \2", s)
+    s = _LATIN_INDIC_BOUNDARY_RE.sub(r"\1 \2", s)
+    s = _INDIC_LATIN_BOUNDARY_RE.sub(r"\1 \2", s)
     return " ".join(s.split())
 
 

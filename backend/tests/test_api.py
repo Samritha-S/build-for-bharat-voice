@@ -10,12 +10,28 @@ from fastapi.testclient import TestClient
 
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    from app.security import api_rate_limiter, login_rate_limiter
+
+    login_rate_limiter.reset()
+    api_rate_limiter.reset()
     db_file = str(tmp_path / "api_khata.db")
     monkeypatch.setenv("DB_PATH", db_file)
     monkeypatch.setenv("ALLOW_DEMO_RESET", "true")
+    monkeypatch.setenv("APP_ENV", "development")
     init_db(db_file)
     app = create_app()
-    return TestClient(app)
+    tc = TestClient(app)
+    reg = tc.post(
+        "/api/auth/register",
+        json={
+            "shop_name": "Test Kirana",
+            "username": "test_owner",
+            "password": "TestPassword123",
+        },
+    )
+    assert reg.status_code == 201
+    tc.headers["X-CSRF-Token"] = reg.json()["csrf_token"]
+    return tc
 
 
 def test_health(client: TestClient) -> None:
@@ -227,10 +243,11 @@ def test_query_balance_multiple_exact_key_matches_returns_candidates_with_balanc
     from app.services.ledger import create_entry
 
     with get_db() as conn:
-        c1 = create_customer(conn, "Ramesh")
-        c2 = create_customer(conn, "Ramesha")  # Also phonetic key RMS
+        c1 = create_customer(conn, "Ramesh", shop_id=1)
+        c2 = create_customer(conn, "Ramesha", shop_id=1)  # Also phonetic key RMS
         create_entry(
             conn,
+            shop_id=1,
             customer_id=c1["id"],
             customer_name="Ramesh",
             entry_type="credit",
@@ -239,6 +256,7 @@ def test_query_balance_multiple_exact_key_matches_returns_candidates_with_balanc
         )
         create_entry(
             conn,
+            shop_id=1,
             customer_id=c2["id"],
             customer_name="Ramesha",
             entry_type="credit",
@@ -310,7 +328,7 @@ def test_noisy_multi_token_name_subspan_matching(client: TestClient) -> None:
 
     with get_db() as conn:
         match_direct, resolved_name, lowered_conf = resolve_spoken_customer(
-            conn, "Ramesh bhai please", 0.85
+            conn, "Ramesh bhai please", 0.85, shop_id=1
         )
         assert match_direct.status == "existing"
         assert match_direct.display_name == "Ramesh"

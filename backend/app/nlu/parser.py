@@ -2,7 +2,9 @@
 
 import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
 
+from app.languages import LANGUAGE_REGISTRY, get_nlu_supported_codes
 from app.nlu.lexicon import load_lexicon, load_numbers_data
 from app.nlu.names import (
     _levenshtein,
@@ -11,47 +13,52 @@ from app.nlu.names import (
     strip_tamil_case_suffix,
     strip_tamil_currency_suffix,
 )
-from app.nlu.normalize import fold_tamil_variants, normalize_text, tokenize
+from app.nlu.normalize import (
+    detect_script_languages,
+    fold_tamil_variants,
+    normalize_text,
+    tokenize,
+)
 from app.nlu.numbers import select_amount
 from app.nlu.translit import phonetic_key
 
-_SELF_PRONOUNS = {"i", "me", "my", "main", "मैं", "நான்"}
+_BASE_SELF_PRONOUNS = {"i", "me", "my", "main", "मैं", "நான்"}
 _AMBIGUOUS_UDHAR_TOKEN = "उधर"
-_AMOUNT_REQUIRED_PAYMENT_WORDS = {
+_BASE_AMOUNT_REQUIRED_PAYMENT_WORDS = {
     "வந்தது", "வந்துச்சு", "வந்ததுங்க", "வந்திருக்கு",
     "vandhuchu", "vandhadhu", "vanthuchu", "vanthathu",
 }
 _WAKE_PHONETIC_KEYS = {"KT", "KNK"}
-_WAKE_EXACT_TOKENS = {
+_BASE_WAKE_EXACT_TOKENS = {
     "खाता", "खाते", "बही", "बहीखाता", "कथा", "काटा",
     "கணக்கு", "கதா", "காதா", "காட்டா",
     "khata", "khate", "bahi", "bahikhata", "katha", "kaata",
     "kanakku", "kanaku", "kaatha", "kaatta",
 }
-_WAKE_GREETING_PREFIXES = {
+_BASE_WAKE_GREETING_PREFIXES = {
     "hey", "hi", "ok", "okay", "hello",
     "ஏய்", "ஹே", "ஹலோ", "வணக்கம்",
     "हे", "हाय", "ओके", "हेलो", "हलो", "नमस्ते",
 }
-_TRAILING_LARGE_CONFIRM_WORDS = {
+_BASE_TRAILING_LARGE_CONFIRM_WORDS = {
     "confirm", "confirmed", "कन्फर्म", "कन्फ़र्म", "கன்ஃபர்ம்",
     "pakka", "पक्का", "உறுதி", "urudhi",
 }
-_TRAILING_CONFIRM_WORDS = {
+_BASE_TRAILING_CONFIRM_WORDS = {
     "yes", "यस", "எஸ்",
     "save", "सेव", "சேவ்",
     "haan", "हाँ", "हां",
     "ஆம்", "aam", "சரி", "sari", "seri",
-} | _TRAILING_LARGE_CONFIRM_WORDS
+} | _BASE_TRAILING_LARGE_CONFIRM_WORDS
 _WEAK_OWE_MISHEARINGS = {"iwe", "oh", "ow", "o", "oe", "owl"}
-_STRUCTURAL_QUESTION_WORDS = {
+_BASE_STRUCTURAL_QUESTION_WORDS = {
     "what", "kitna", "कितना", "kitni", "कितनी",
     "எவ்வளவு", "எவ்ளோ", "எத்தனை",
     "evvalavu", "evlo", "evalo", "ethana",
 }
-ALL_SUPPORTED_LANGUAGES: tuple[str, ...] = ("en-IN", "hi-IN", "ta-IN")
+ALL_SUPPORTED_LANGUAGES: tuple[str, ...] = get_nlu_supported_codes()
 
-_LANG_TOKEN_MAP: dict[str, str] = {
+_BASE_LANG_TOKEN_MAP: dict[str, str] = {
     "english": "en-IN",
     "इंग्लिश": "en-IN",
     "अंग्रेजी": "en-IN",
@@ -68,21 +75,89 @@ _LANG_TOKEN_MAP: dict[str, str] = {
     "तमिल": "ta-IN",
 }
 
-_ORDINAL_1 = {
+_BASE_ORDINAL_1 = {
     "1", "one", "first", "ek", "pehla", "pehli",
     "एक", "पहला", "पहली",
     "ஒன்று", "ஒரு", "ஒண்ணு", "முதல்", "முதலாவது",
 }
-_ORDINAL_2 = {
+_BASE_ORDINAL_2 = {
     "2", "two", "second", "do", "doosra", "doosri", "dusra",
     "दो", "दूसरा", "दूसरी",
     "இரண்டு", "ரெண்டு", "இரண்டாவது",
 }
-_ORDINAL_3 = {
+_BASE_ORDINAL_3 = {
     "3", "three", "third", "teen", "teesra", "teesri",
     "तीन", "तीसरा", "तीसरी",
     "மூன்று", "மூணு", "மூன்றாவது",
 }
+
+
+@lru_cache(maxsize=1)
+def _aggregate_lexicon_sets() -> dict[str, object]:
+    """Build combined multilingual token sets dynamically from all active NLU lexicons."""
+    self_pronouns = set(_BASE_SELF_PRONOUNS)
+    amount_req_payment = set(_BASE_AMOUNT_REQUIRED_PAYMENT_WORDS)
+    wake_tokens = set(_BASE_WAKE_EXACT_TOKENS)
+    wake_greetings = set(_BASE_WAKE_GREETING_PREFIXES)
+    trailing_large = set(_BASE_TRAILING_LARGE_CONFIRM_WORDS)
+    trailing_confirm = set(_BASE_TRAILING_CONFIRM_WORDS)
+    question_words = set(_BASE_STRUCTURAL_QUESTION_WORDS)
+    ord_1 = set(_BASE_ORDINAL_1)
+    ord_2 = set(_BASE_ORDINAL_2)
+    ord_3 = set(_BASE_ORDINAL_3)
+    lang_map = dict(_BASE_LANG_TOKEN_MAP)
+
+    for entry in LANGUAGE_REGISTRY:
+        if entry.phase != 1:
+            continue
+        lang_map[entry.english_name.lower().split()[0]] = entry.code
+        lang_map[entry.native_name.lower()] = entry.code
+        for alias in entry.aliases:
+            if len(alias) > 2:
+                lang_map[alias.lower()] = entry.code
+        if entry.lexicon_file:
+            lex = load_lexicon(entry.code)
+            self_pronouns.update(lex.get("self_pronouns", []))
+            amount_req_payment.update(lex.get("amount_required_payment_words", []))
+            wake_tokens.update(lex.get("wake_words", []))
+            wake_greetings.update(lex.get("wake_greetings", []))
+            trailing_large.update(lex.get("large_confirm_words", []))
+            trailing_confirm.update(lex.get("trailing_confirm_words", []))
+            question_words.update(lex.get("question_words", []))
+            ord_1.update(lex.get("ordinal_1", []))
+            ord_2.update(lex.get("ordinal_2", []))
+            ord_3.update(lex.get("ordinal_3", []))
+
+    lang_map["bangla"] = "bn-IN"
+    lang_map["oriya"] = "od-IN"
+    lang_map["odia"] = "od-IN"
+    return {
+        "self_pronouns": self_pronouns,
+        "amount_req_payment": amount_req_payment,
+        "wake_tokens": wake_tokens,
+        "wake_greetings": wake_greetings,
+        "trailing_large": trailing_large,
+        "trailing_confirm": trailing_confirm | trailing_large,
+        "question_words": question_words,
+        "ord_1": ord_1,
+        "ord_2": ord_2,
+        "ord_3": ord_3,
+        "lang_map": lang_map,
+    }
+
+
+_AGG = _aggregate_lexicon_sets()
+_SELF_PRONOUNS: set[str] = _AGG["self_pronouns"]  # type: ignore[assignment]
+_AMOUNT_REQUIRED_PAYMENT_WORDS: set[str] = _AGG["amount_req_payment"]  # type: ignore[assignment]
+_WAKE_EXACT_TOKENS: set[str] = _AGG["wake_tokens"]  # type: ignore[assignment]
+_WAKE_GREETING_PREFIXES: set[str] = _AGG["wake_greetings"]  # type: ignore[assignment]
+_TRAILING_LARGE_CONFIRM_WORDS: set[str] = _AGG["trailing_large"]  # type: ignore[assignment]
+_TRAILING_CONFIRM_WORDS: set[str] = _AGG["trailing_confirm"]  # type: ignore[assignment]
+_STRUCTURAL_QUESTION_WORDS: set[str] = _AGG["question_words"]  # type: ignore[assignment]
+_LANG_TOKEN_MAP: dict[str, str] = _AGG["lang_map"]  # type: ignore[assignment]
+_ORDINAL_1: set[str] = _AGG["ord_1"]  # type: ignore[assignment]
+_ORDINAL_2: set[str] = _AGG["ord_2"]  # type: ignore[assignment]
+_ORDINAL_3: set[str] = _AGG["ord_3"]  # type: ignore[assignment]
 
 
 @dataclass(frozen=True)
@@ -844,9 +919,17 @@ def _parse_single(
             )
 
     # 7B. Correction words used in command mode ("change amount to 300", "naam Rakesh")
+    # Avoid hijacking full transaction sentences ("Ramesh ke naam 250 udhaar likho") unless an edit verb appears.
+    _explicit_corr_verbs = {
+        "change", "correct", "badlo", "badal", "badla", "badlao",
+        "बदलो", "बदल", "बदला", "बदलाओ", "மாற்று",
+        "বদলাও", "ঠিক", "બદલો", "બદલાવો", "સુધારો",
+        "ಬದಲಾಯಿಸಿ", "ಸರಿಪಡಿಸಿ", "മാറ്റൂ", "തിരുത്തൂ",
+        "दुरुस्त", "ବଦଳାଅ", "ਬਦਲੋ", "మార్చండి", "సరిచేయండి",
+    }
     if (token_set & correction_words) and any(
         v is not None for v in (amount, entry_type, name)
-    ):
+    ) and (entry_type is None or amount is None or bool(token_set & _explicit_corr_verbs)):
         return ParsedUtterance(
             intent="CORRECT",
             slots={"type": entry_type, "amount": amount, "name": name},
@@ -1049,11 +1132,11 @@ def parse_utterance_multilang(
     pending: dict | None = None,
     known_customer_keys: set[str] | None = None,
 ) -> tuple[ParsedUtterance, str]:
-    """Parse `text` across `languages_to_try` (default all three, `language` first).
+    """Parse `text` across `languages_to_try` (prioritizing `language` and detected script).
 
     - If `language` produces a non-UNKNOWN intent with confidence >= 0.6, it wins immediately.
-    - Otherwise parses with the remaining languages in order and keeps the strictly higher
-      confidence result (`language` wins ties).
+    - Otherwise parses with script-detected / fallback languages in order and keeps the
+      strictly higher confidence result (`language` wins ties).
     - Returns `(winning_parse, detected_language)`.
     """
     if languages_to_try:
@@ -1064,10 +1147,14 @@ def parse_utterance_multilang(
             if lg not in ordered_langs:
                 ordered_langs.append(lg)
     else:
-        ordered_langs = [
-            language,
-            *[lg for lg in ALL_SUPPORTED_LANGUAGES if lg != language],
-        ]
+        script_langs = detect_script_languages(text)
+        ordered_langs = [language]
+        for lg in script_langs:
+            if lg not in ordered_langs and lg in ALL_SUPPORTED_LANGUAGES:
+                ordered_langs.append(lg)
+        for lg in ("en-IN", "hi-IN", "ta-IN", *ALL_SUPPORTED_LANGUAGES):
+            if lg not in ordered_langs:
+                ordered_langs.append(lg)
 
     first_lang = ordered_langs[0]
     best_parsed = parse_utterance(

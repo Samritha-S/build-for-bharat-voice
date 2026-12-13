@@ -97,6 +97,50 @@ def strip_tamil_currency_suffix(token: str) -> str:
     return strip_tamil_case_suffix(token)
 
 
+def strip_indic_case_suffix(token: str) -> str:
+    """Strip common regional postposition/case suffixes while keeping proper stems intact."""
+    if not token or len(token) < 3:
+        return token
+    if any("\u0B80" <= ch <= "\u0BFF" for ch in token):
+        return strip_tamil_case_suffix(token)
+
+    # Kannada, Telugu, Malayalam, Marathi, Gujarati, Bengali, Punjabi, Odia suffixes
+    # Only strip when remaining stem has at least 2 characters so short names are preserved.
+    indic_suffixes = (
+        # Kannada
+        ("ಗೆ", "\u0C80", "\u0CFF"), ("ಕ್ಕೆ", "\u0C80", "\u0CFF"), ("ನಿಗೆ", "\u0C80", "\u0CFF"),
+        ("ರಿಂದ", "\u0C80", "\u0CFF"), ("ಯಿಂದ", "\u0C80", "\u0CFF"), ("ಗಳ", "\u0C80", "\u0CFF"),
+        # Telugu
+        ("కు", "\u0C00", "\u0C7F"), ("కి", "\u0C00", "\u0C7F"), ("నుండి", "\u0C00", "\u0C7F"),
+        ("గారికి", "\u0C00", "\u0C7F"), ("గారు", "\u0C00", "\u0C7F"),
+        # Malayalam
+        ("യ്ക്ക്", "\u0D00", "\u0D7F"), ("ക്ക്", "\u0D00", "\u0D7F"), ("ന്", "\u0D00", "\u0D7F"),
+        ("യിൽ", "\u0D00", "\u0D7F"), ("യുടെ", "\u0D00", "\u0D7F"), ("ന്റെ", "\u0D00", "\u0D7F"),
+        # Marathi / Devanagari unambiguous multi-char postpositions (avoid stripping -ना/-ला from names like मीना, कमला)
+        ("कडून", "\u0900", "\u097F"), ("कडे", "\u0900", "\u097F"), ("च्या", "\u0900", "\u097F"),
+        ("पासून", "\u0900", "\u097F"), ("साठी", "\u0900", "\u097F"), ("ने", "\u0900", "\u097F"),
+        # Gujarati
+        ("ને", "\u0A80", "\u0AFF"), ("થી", "\u0A80", "\u0AFF"), ("નું", "\u0A80", "\u0AFF"),
+        ("ના", "\u0A80", "\u0AFF"), ("ની", "\u0A80", "\u0AFF"),
+        # Bengali (longest suffixes first: "ের" before "র")
+        ("থেকে", "\u0980", "\u09FF"), ("ের", "\u0980", "\u09FF"), ("কে", "\u0980", "\u09FF"),
+        ("র", "\u0980", "\u09FF"),
+        # Odia (longest suffixes first: "ଙ୍କୁ" before "କୁ")
+        ("ଠାରୁ", "\u0B00", "\u0B7F"), ("ଙ୍କୁ", "\u0B00", "\u0B7F"), ("କୁ", "\u0B00", "\u0B7F"),
+        ("ର", "\u0B00", "\u0B7F"),
+        # Punjabi (Gurmukhi)
+        ("ਨੂੰ", "\u0A00", "\u0A7F"), ("ਨੇ", "\u0A00", "\u0A7F"), ("ਤੋਂ", "\u0A00", "\u0A7F"),
+        ("ਦਾ", "\u0A00", "\u0A7F"), ("ਦੀ", "\u0A00", "\u0A7F"),
+    )
+    for suffix, lo, hi in indic_suffixes:
+        if any(lo <= ch <= hi for ch in token) and token.endswith(suffix):
+            stem = token[: -len(suffix)]
+            min_stem = 3 if suffix == "ने" else 2
+            if len(stem) >= min_stem:
+                return stem
+    return token
+
+
 def _format_display_token(token: str) -> str:
     """Title-case Latin tokens while leaving Indic script tokens unchanged."""
     if token.isascii():
@@ -117,7 +161,7 @@ def extract_leftover_tokens(
             continue
         if tok in known_words or tok in honorifics:
             continue
-        cleaned = strip_tamil_case_suffix(tok)
+        cleaned = strip_indic_case_suffix(tok)
         if not cleaned or cleaned in known_words or cleaned in honorifics:
             continue
         leftovers.append(_format_display_token(cleaned))

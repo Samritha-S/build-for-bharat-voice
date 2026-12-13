@@ -17,6 +17,7 @@ function splitWords(text) {
 
 export function initWritingLine() {
   const lineEl = document.getElementById("writing-line");
+  const stripEl = document.getElementById("writing-strip");
   if (!lineEl) {
     return;
   }
@@ -49,6 +50,10 @@ export function initWritingLine() {
       ...finalWords.map((word) => ({ word, isFinal: true })),
       ...interimWords.map((word) => ({ word, isFinal: false })),
     ];
+
+    if (stripEl) {
+      stripEl.classList.toggle("is-empty", nextTokens.length === 0);
+    }
 
     if (nextTokens.length === 0) {
       lineEl.replaceChildren();

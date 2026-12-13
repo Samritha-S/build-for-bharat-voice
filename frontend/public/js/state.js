@@ -18,33 +18,135 @@
 
 import {
   ApiError,
+  addShopVocabularyTerm,
+  approveDeliveryDiscrepancy,
+  correctEntry,
+  createAuditCheckpoint,
+  createCommitmentsFromDelivery,
+  createDelivery,
   createEntry,
+  createLostSale,
+  createPasskeyChallenge,
+  createPromise,
+  createStaffAccount,
+  decidePendingApproval,
+  deleteOwnerPasskey,
+  deleteShopVocabularyTerm,
+  deleteVoiceId,
+  enrolVoiceId,
+  fetchAuditEvents,
   fetchCustomerDetail,
   fetchCustomers,
+  fetchDeliveries,
+  fetchDeliveryDetail,
+  fetchLanguageCatalogue,
+  fetchLostSales,
+  fetchMe,
+  fetchOverview,
+  fetchPendingApprovals,
+  fetchPromiseDetail,
+  fetchPromises,
+  fetchSecurityNotifications,
+  fetchSecurityStatus,
+  fetchShopVocabulary,
+  fetchStaffAccounts,
   fetchTodaySummary,
+  fetchVoiceProviders,
+  fulfilPromise,
+  hasCsrfToken,
   interpretVoice,
+  lockOwnerSession,
+  loginUser,
+  logoutUser,
+  markSecurityNotificationRead,
+  matchVoiceId,
+  onUnauthorized,
+  registerOwnerPasskey,
+  registerUser,
   seedDemoKhata,
+  transcribeVoiceAudio,
+  updateLostSaleReason,
+  updateSecuritySettings,
+  updateStaffAccount,
+  verifyAuditChain,
+  verifyOwnerStepUp,
   voidEntry,
 } from "./api.js";
+import { formatIsoDate, formatNumber } from "./format.js";
 import { logDebug, setDebugNoiseState } from "./debug.js";
 import {
   SUPPORTED_LANGUAGES,
+  getCachedLocaleCodes,
   getLanguage,
   onLanguageChange,
+  prefetchLocale,
   setLanguage,
   t,
 } from "./i18n.js";
 import {
+  getLanguageMeta,
+  hasWorkingTts,
+  isUiSupported,
+  mergeRemoteLanguageCatalogue,
+  normalizeLanguageCode,
+} from "./language-registry.js";
+import { clearAllUnlockedShopKeys } from "./local-crypto.js";
+import {
+  configureLocalLockPin,
+  deleteOfflineAudio,
+  deleteSyncItem,
+  enqueueSyncItem,
+  getLocalLockStatus,
+  getStorageEstimate,
+  initOfflineStorage,
+  listOfflineAudio,
+  listSyncItems,
+  loadAllReferenceSlices,
+  loadLocalAccountContext,
+  purgeExpiredAudio,
+  putOfflineAudio,
+  putOfflineDraft,
+  removeLocalLockPin,
+  saveLocalAccountContext,
+  saveReferenceSlice,
+  updateSyncItem,
+  verifyLocalLockPin,
+  wipeShopLocalData,
+} from "./offline-db.js";
+import {
+  applySwUpdate,
+  configurePwaCallbacks,
+  initPwa,
+  promptPwaInstall,
+  requestBackgroundSync,
+} from "./pwa.js";
+import {
   SPEECH_CONFIG,
+  abortMediaRecording,
   cancelSpeech,
+  checkOfflineLanguageAvailability,
+  consumeLastUtteranceVoiceSample,
+  getOnDeviceCapabilities,
+  installOfflineLanguagePack,
+  isMediaRecorderSupported,
+  isMediaRecordingActive,
   isSpeaking,
   isSpeechRecognitionSupported,
   speakText,
   startAudioMonitor,
   startListening,
+  startMediaRecording,
+  startUtteranceVoiceCapture,
   stopAudioMonitor,
   stopListening,
+  stopMediaRecording,
+  stopUtteranceVoiceCapture,
 } from "./speech.js";
+import {
+  clearSyncBackoffTimer,
+  completeQueuedConfirmation,
+  runSyncCycle,
+} from "./sync-engine.js";
 
 export const STATES = {
   IDLE: "IDLE",
@@ -74,6 +176,9 @@ const FAINT_UNKNOWN_CLEAR_MS = 1_500;
 const SHOP_MODE_STORAGE_KEY = "voice_khata_shop_mode";
 const AUTO_LANG_STORAGE_KEY = "voice_khata_auto_language";
 const QUICK_SAVE_STORAGE_KEY = "voice_khata_quick_save";
+const OFFLINE_ONLY_STORAGE_KEY = "voice_khata_offline_only";
+const DATA_SAVER_STORAGE_KEY = "voice_khata_data_saver";
+const AUTO_SPEAK_STORAGE_KEY = "voice_khata_auto_speak";
 const LAST_LANG_STORAGE_KEY = "lastLanguage";
 const MRU_LANGS_STORAGE_KEY = "voice_khata_mru_langs";
 const AUTO_LANG_FAILURE_THRESHOLD = 2;
@@ -151,6 +256,58 @@ function writeSavedQuickSave(enabled) {
   }
 }
 
+function readSavedOfflineOnly() {
+  try {
+    return window.localStorage.getItem(OFFLINE_ONLY_STORAGE_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function writeSavedOfflineOnly(enabled) {
+  try {
+    window.localStorage.setItem(OFFLINE_ONLY_STORAGE_KEY, enabled ? "on" : "off");
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function readSavedDataSaver() {
+  try {
+    return window.localStorage.getItem(DATA_SAVER_STORAGE_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function writeSavedDataSaver(enabled) {
+  try {
+    window.localStorage.setItem(DATA_SAVER_STORAGE_KEY, enabled ? "on" : "off");
+    if (document?.documentElement) {
+      document.documentElement.dataset.dataSaver = enabled ? "on" : "off";
+    }
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function readSavedAutoSpeak() {
+  try {
+    const val = window.localStorage.getItem(AUTO_SPEAK_STORAGE_KEY);
+    return val !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function writeSavedAutoSpeak(enabled) {
+  try {
+    window.localStorage.setItem(AUTO_SPEAK_STORAGE_KEY, enabled ? "on" : "off");
+  } catch {
+    // Ignore storage failures
+  }
+}
+
 function readSavedMruLanguages(initialActiveLang) {
   const ordered = [];
   const pushValid = (lang) => {
@@ -206,16 +363,13 @@ function getOrderedOtherLanguages(baseLang) {
 }
 
 function buildLanguagesToTry(primaryLang) {
-  const start = SUPPORTED_LANGUAGES.includes(primaryLang)
-    ? primaryLang
-    : state.language;
-  return [start, ...getOrderedOtherLanguages(start)];
+  const start = isUiSupported(primaryLang) ? primaryLang : state.language;
+  return [start, ...getOrderedOtherLanguages(start).slice(0, 3)];
 }
 
 function localizedLanguageName(langCode) {
-  if (langCode === "hi-IN") return t("lang_name_hi");
-  if (langCode === "ta-IN") return t("lang_name_ta");
-  return t("lang_name_en");
+  const meta = getLanguageMeta(langCode);
+  return meta?.nativeName || meta?.englishName || langCode;
 }
 
 function formatTryingLanguage(langCode) {
@@ -250,8 +404,28 @@ const state = {
   probeEpisode: null, // { originalLang, candidates, probeCount }
   manualLockUntil: 0,
   lastAutoSwitchAt: 0,
-  speechSupported: isSpeechRecognitionSupported(),
+  speechSupported: isSpeechRecognitionSupported() || isMediaRecorderSupported(),
   micBlocked: false,
+  isOnline: typeof navigator !== "undefined" ? navigator.onLine !== false : true,
+  voiceProviders: {
+    stt_provider: "sarvam",
+    stt_configured: false,
+    tts_provider: "sarvam",
+    tts_configured: false,
+  },
+  sttMode: "transcribe", // "transcribe" | "codemix"
+  offlineCapabilities: getOnDeviceCapabilities(),
+  offlineLangStatus: Object.fromEntries(
+    SUPPORTED_LANGUAGES.map((code) => [code, "checking"])
+  ),
+  offlineInstallingLang: null,
+  offlineInstallMessage: "",
+  cachedLocaleCodes: ["en-IN"],
+  offlineLocaleDownloadingLang: null,
+  offlineLocaleMessage: "",
+  offlineOnlyVoice: false,
+  activeRecognitionMode: "sarvam", // "sarvam" | "local" | "online" | "offline_typed"
+  unsavedTranscriptDraft: null,
   voiceNoticeKey: null,
   statusMessage: "",
   errorMessage: "",
@@ -271,8 +445,57 @@ const state = {
   todaySummary: { credit_total: 0, payment_total: 0, entries: 0 },
   activeCustomerId: null,
   activeCustomerLedger: null,
+  activeSection: "overview", // "overview" | "khata" | "promises" | "lost_sales" | "deliveries" | "security"
+  activeSecurityTab: "lock", // "lock" | "voice_id" | "staff" | "approvals" | "history"
+  securitySummary: null,
+  staffAccounts: [],
+  pendingApprovals: [],
+  auditEvents: [],
+  auditModuleFilter: "all",
+  auditVerification: null,
+  securityNotifications: [],
+  stepUpPrompt: null,
+  securityMessage: "",
+  securityError: "",
+  lastInputSource: "voice",
+  lastVoiceAttribution: "voice_id_unavailable",
+  overviewData: null,
+  promisesData: { commitments: [], counts: {}, party_groups: [] },
+  promiseFilter: "open",
+  activePromiseDetail: null,
+  lostSalesData: { total_events: 0, total_customers: 0, products: [], insights: [], events: [] },
+  lostSalesPeriod: "30d",
+  deliveriesData: { deliveries: [], total: 0, discrepancy_count: 0 },
+  activeDeliveryDetail: null,
+  businessDraft: null,
+  authReady: false,
+  authUser: null,
+  authShop: null,
+  authMode: "login", // "login" | "register"
+  authError: "",
+  authErrorKey: "",
+  authSubmitting: false,
   mobileTab: "bolo", // "bolo" | "khata"
   showTypedBox: false,
+  offlineSessionMode: false,
+  localLocked: false,
+  localLockEnabled: false,
+  localLockError: "",
+  dataSaverMode: false,
+  autoSpeakReplies: true,
+  syncQueue: [],
+  offlineAudioItems: [],
+  syncInProgress: false,
+  lastSyncedAt: null,
+  storageEstimate: { persisted: false, usageBytes: 0, quotaBytes: 0 },
+  showSyncDrawer: false,
+  showLogoutConfirm: false,
+  pendingLogoutSyncCount: 0,
+  pwaInstallPromptReady: false,
+  swUpdateAvailable: false,
+  shopVocabulary: [],
+  languageExpansionList: [],
+  activeReviewQueueId: null,
 };
 
 const subscribers = new Set();
@@ -668,6 +891,7 @@ export function pauseSession({ speak = false } = {}) {
   clearAttentionTimer();
   disarmParchiVeto();
   stopListening("pause");
+  abortMediaRecording();
   stopAudioMonitor();
 
   state.session.paused = true;
@@ -740,7 +964,8 @@ function scheduleAutoListen(delayMs, nextExpecting) {
     !state.session.active ||
     state.session.paused ||
     !state.speechSupported ||
-    state.micBlocked
+    state.micBlocked ||
+    state.activeRecognitionMode === "sarvam"
   ) {
     return;
   }
@@ -760,13 +985,23 @@ function scheduleAutoListen(delayMs, nextExpecting) {
 function speakAndContinueSession(
   spokenPrompt,
   nextExpecting,
-  { onAfterSpeech } = {}
+  { onAfterSpeech, context = "confirmation" } = {}
 ) {
   clearPostSpeechTimer();
   clearSessionIdleTimer();
   openAttentionWindow({ startCountdown: false });
 
+  const useCloudTts = Boolean(
+    state.voiceProviders?.tts_configured &&
+      state.isOnline &&
+      hasWorkingTts(state.language)
+  );
+
   speakText(spokenPrompt, state.language, {
+    context,
+    useCloudTts,
+    skipCloudTts: Boolean(state.dataSaverMode || !state.isOnline),
+    muteAutoSpeech: !state.autoSpeakReplies,
     onStart: () => {
       notify();
     },
@@ -780,17 +1015,149 @@ function speakAndContinueSession(
         openAttentionWindow({ startCountdown: true });
       }
       notify();
-      scheduleAutoListen(POST_SPEECH_LISTEN_DELAY_MS, nextExpecting);
+      if (state.activeRecognitionMode !== "sarvam" && state.activeRecognitionMode !== "offline_audio") {
+        scheduleAutoListen(POST_SPEECH_LISTEN_DELAY_MS, nextExpecting);
+      }
     },
   });
 }
 
-export async function refreshLedgerData() {
+function isOfflineNetworkErr(err) {
+  if (!state.isOnline) return true;
+  if (!err) return true;
+  if (err.status === 0) return true;
+  return err.code === "server_unreachable" || err.code === "stt_unavailable" || err.code === "stt_timeout";
+}
+
+function applyCachedReferenceSlices(cached) {
+  if (!cached) return;
+  if (cached.customers) {
+    state.customers = cached.customers.customers || [];
+    state.totalBaaki = cached.customers.total_baaki || 0;
+  }
+  if (cached.todaySummary) {
+    state.todaySummary = cached.todaySummary;
+  }
+  if (cached.overviewData) state.overviewData = cached.overviewData;
+  if (cached.promisesData) state.promisesData = cached.promisesData;
+  if (cached.lostSalesData) state.lostSalesData = cached.lostSalesData;
+  if (cached.deliveriesData) state.deliveriesData = cached.deliveriesData;
+  if (cached.shopVocabulary) state.shopVocabulary = cached.shopVocabulary;
+  if (cached.languageExpansionList) state.languageExpansionList = cached.languageExpansionList;
+  if (cached.lastSyncedAt) state.lastSyncedAt = cached.lastSyncedAt;
+}
+
+export async function refreshLocalSyncView() {
+  const shopId = state.authShop?.id;
+  if (!shopId) {
+    state.syncQueue = [];
+    state.offlineAudioItems = [];
+    notify();
+    return;
+  }
+  const lockStatus = await getLocalLockStatus(shopId);
+  state.localLockEnabled = lockStatus.enabled;
+  state.localLocked = lockStatus.enabled && !lockStatus.unlocked;
+  state.storageEstimate = await getStorageEstimate();
+  if (state.localLocked) {
+    state.syncQueue = [];
+    state.offlineAudioItems = [];
+    notify();
+    return;
+  }
   try {
-    const [custData, todayData] = await Promise.all([
-      fetchCustomers(),
-      fetchTodaySummary(),
-    ]);
+    state.syncQueue = await listSyncItems(shopId);
+    state.offlineAudioItems = await listOfflineAudio(shopId);
+  } catch (err) {
+    if (err?.message === "local_lock_locked") {
+      state.localLocked = true;
+    }
+  }
+  notify();
+}
+
+async function enqueueOfflineOp({
+  operation_type,
+  module,
+  payload = null,
+  summary = "",
+  client_request_id = generateClientRequestId(),
+  audio_id = null,
+  audio_size_bytes = 0,
+  status = "waiting_for_connection",
+  depends_on = null,
+}) {
+  const shopId = state.authShop?.id;
+  if (!shopId) return { ok: false, code: "no_shop" };
+  const res = await enqueueSyncItem(shopId, {
+    client_request_id,
+    operation_type,
+    module,
+    payload,
+    summary,
+    audio_id,
+    audio_size_bytes,
+    language: state.language,
+    status,
+    depends_on,
+    created_at: new Date().toISOString(),
+  });
+  if (!res.ok) {
+    state.errorMessage = t(
+      res.code === "storage_quota_exceeded" ? "err_storage_quota" : "err_local_save_failed"
+    );
+    notify();
+    return res;
+  }
+  await putOfflineDraft(shopId, {
+    id: client_request_id,
+    module,
+    status,
+    data: payload,
+  });
+  requestBackgroundSync("khata-sync-queue");
+  await refreshLocalSyncView();
+  return { ok: true, client_request_id };
+}
+
+export async function refreshLedgerData({ forceAll = false } = {}) {
+  const shopId = state.authShop?.id;
+  if (!state.isOnline) {
+    if (shopId) {
+      try {
+        const cached = await loadAllReferenceSlices(shopId);
+        applyCachedReferenceSlices(cached);
+      } catch (err) {
+        if (err?.message === "local_lock_locked") state.localLocked = true;
+      }
+      await refreshLocalSyncView();
+    }
+    notify();
+    return;
+  }
+
+  try {
+    const fetchAllSections = !state.dataSaverMode || forceAll;
+    const [custData, todayData, overviewData, promisesData, lostSalesData, deliveriesData, secData, provData, vocabData] =
+      await Promise.all([
+        fetchCustomers(),
+        fetchTodaySummary(),
+        fetchOverview().catch(() => null),
+        fetchAllSections || state.activeSection === "promises"
+          ? fetchPromises({ status: state.promiseFilter }).catch(() => null)
+          : Promise.resolve(null),
+        fetchAllSections || state.activeSection === "lost_sales"
+          ? fetchLostSales({ period: state.lostSalesPeriod }).catch(() => null)
+          : Promise.resolve(null),
+        fetchAllSections || state.activeSection === "deliveries"
+          ? fetchDeliveries().catch(() => null)
+          : Promise.resolve(null),
+        fetchSecurityStatus().catch(() => null),
+        fetchVoiceProviders().catch(() => null),
+        fetchAllSections || state.showSyncDrawer
+          ? fetchShopVocabulary().catch(() => null)
+          : Promise.resolve(null),
+      ]);
     state.customers = custData.customers || [];
     state.totalBaaki = custData.total_baaki || 0;
     state.todaySummary = todayData || {
@@ -798,14 +1165,60 @@ export async function refreshLedgerData() {
       payment_total: 0,
       entries: 0,
     };
+    if (overviewData) state.overviewData = overviewData;
+    if (promisesData) state.promisesData = promisesData;
+    if (lostSalesData) state.lostSalesData = lostSalesData;
+    if (deliveriesData) state.deliveriesData = deliveriesData;
+    if (secData?.security) state.securitySummary = secData.security;
+    if (provData?.providers) {
+      state.voiceProviders = provData.providers;
+      updateRecognitionStatusBanner();
+    }
+    if (provData?.languages) {
+      hydrateLanguageCatalogue(provData.languages);
+    }
+    if (vocabData?.terms) {
+      state.shopVocabulary = vocabData.terms;
+    }
+    if (vocabData?.languages) {
+      hydrateLanguageCatalogue(vocabData.languages);
+    }
+
+    if (shopId) {
+      await Promise.all([
+        saveReferenceSlice(shopId, "customers", custData),
+        saveReferenceSlice(shopId, "todaySummary", state.todaySummary),
+        overviewData ? saveReferenceSlice(shopId, "overviewData", overviewData) : Promise.resolve(),
+        promisesData ? saveReferenceSlice(shopId, "promisesData", promisesData) : Promise.resolve(),
+        lostSalesData ? saveReferenceSlice(shopId, "lostSalesData", lostSalesData) : Promise.resolve(),
+        deliveriesData ? saveReferenceSlice(shopId, "deliveriesData", deliveriesData) : Promise.resolve(),
+        vocabData?.terms ? saveReferenceSlice(shopId, "shopVocabulary", vocabData.terms) : Promise.resolve(),
+        state.languageExpansionList.length
+          ? saveReferenceSlice(shopId, "languageExpansionList", state.languageExpansionList)
+          : Promise.resolve(),
+      ]).catch(() => {});
+      state.lastSyncedAt = new Date().toISOString();
+    }
 
     if (state.activeCustomerId !== null) {
       state.activeCustomerLedger = await fetchCustomerDetail(
         state.activeCustomerId
       );
     }
+    if (state.activePromiseDetail?.id) {
+      const pRes = await fetchPromiseDetail(state.activePromiseDetail.id).catch(() => null);
+      if (pRes?.commitment) state.activePromiseDetail = pRes.commitment;
+    }
+    if (state.activeDeliveryDetail?.id) {
+      const dRes = await fetchDeliveryDetail(state.activeDeliveryDetail.id).catch(() => null);
+      if (dRes?.delivery) state.activeDeliveryDetail = dRes.delivery;
+    }
     notify();
   } catch (err) {
+    if (err?.status === 0 && shopId) {
+      const cached = await loadAllReferenceSlices(shopId).catch(() => null);
+      applyCachedReferenceSlices(cached);
+    }
     console.error("Failed to refresh ledger:", err);
   }
 }
@@ -873,6 +1286,11 @@ function buildEntryParchi({
     amount: Number(amount),
     type,
     spoken_text: spokenText,
+    source: state.lastInputSource || "voice",
+    voice_attribution:
+      state.lastInputSource === "voice"
+        ? state.lastVoiceAttribution || "voice_id_unavailable"
+        : "voice_id_unavailable",
     confidence: confidence ?? 1.0,
     customer: {
       status: custStatus,
@@ -1505,7 +1923,7 @@ function isNewCommandIntent(res) {
 export async function processTranscript(
   text,
   alternatives = [],
-  { fromTyped = false } = {}
+  { fromTyped = false, precomputedVoiceSample = null } = {}
 ) {
   const trimmed = String(text || "").trim();
   if (!trimmed) {
@@ -1516,9 +1934,30 @@ export async function processTranscript(
   clearSessionIdleTimer();
   clearFaintTimer();
   stopListening("interpret");
+  abortMediaRecording();
 
   if (fromTyped) {
     openAttentionWindow({ startCountdown: true });
+    state.lastInputSource = "typed";
+    state.lastVoiceAttribution = "voice_id_unavailable";
+  } else {
+    state.lastInputSource = "voice";
+    if (state.securitySummary?.voice_id_enabled && state.securitySummary?.voice_enrolled) {
+      const featurePayload = precomputedVoiceSample || consumeLastUtteranceVoiceSample();
+      if (featurePayload && featurePayload.sample) {
+        try {
+          const matchRes = await matchVoiceId(featurePayload);
+          state.lastVoiceAttribution = matchRes?.attribution || "unable_to_determine";
+        } catch {
+          state.lastVoiceAttribution = "unable_to_determine";
+        }
+      } else {
+        state.lastVoiceAttribution = "unable_to_determine";
+      }
+    } else {
+      consumeLastUtteranceVoiceSample();
+      state.lastVoiceAttribution = "voice_id_unavailable";
+    }
   }
 
   const needWake = !fromTyped && state.shopMode && !state.attentionOpen;
@@ -1588,6 +2027,7 @@ export async function processTranscript(
       pending: pendingPayload,
       gate: gateParam,
     });
+    state.unsavedTranscriptDraft = null;
 
     logDebug(
       `interpret res: lang=${res.detected_language || activeParseLang} intent=${res.intent} name=${res.slots?.name ?? "-"} amount=${res.slots?.amount ?? "-"} custStatus=${res.customer?.status || "none"} matched=${res.customer?.display_name ?? "-"} wake=${res.wake ?? "-"} conf=${res.confidence} recWord=${Boolean(res.has_recognised_word)}`
@@ -1746,6 +2186,18 @@ export async function processTranscript(
         state.phase = restingPhaseForActiveSlip();
         showFaintUnknownOnWritingLine(trimmed);
         scheduleAutoListen(200, resolveCurrentExpectingMode());
+        return;
+      }
+    }
+
+    // 1b. Confirming/cancelling an active businessDraft (Promise / Lost Sale / Aaya Kya?)
+    if (activeExpecting === "confirm" && state.businessDraft) {
+      if (res.intent === "YES") {
+        await confirmBusinessDraft();
+        return;
+      }
+      if (res.intent === "NO") {
+        cancelBusinessDraft();
         return;
       }
     }
@@ -2056,6 +2508,29 @@ export async function processTranscript(
       return;
     }
 
+    // 4b. Promise Ledger, Lost Sale Ledger, Aaya Kya?, and Unified Business Intelligence
+    if (
+      res.intent === "ADD_PROMISE" ||
+      res.intent === "UPDATE_PROMISE" ||
+      res.intent === "ADD_LOST_SALE" ||
+      res.intent === "AUDIT_DELIVERY"
+    ) {
+      state.unknownStreak = 0;
+      enterBusinessDraft(res);
+      return;
+    }
+
+    if (
+      res.intent === "QUERY_PROMISES" ||
+      res.intent === "QUERY_LOST_SALES" ||
+      res.intent === "QUERY_DELIVERIES" ||
+      res.intent === "QUERY_ATTENTION"
+    ) {
+      state.unknownStreak = 0;
+      handleBusinessQueryAnswer(res);
+      return;
+    }
+
     // 5. Nothing understood in command mode -> F4 Shop mode quiet rule
     if (state.shopMode && !allowOneTimeUnknownHelp) {
       state.phase = restingPhaseForActiveSlip();
@@ -2091,7 +2566,34 @@ export async function processTranscript(
   } catch (err) {
     const key =
       err instanceof ApiError ? err.messageKey : "server_unreachable";
-    state.errorMessage = t(key);
+    if (key === "server_unreachable") {
+      if (!state.isOnline && state.authShop?.id && fromTyped) {
+        const queued = await enqueueOfflineOp({
+          operation_type: "offline_typed_text",
+          module: "khata",
+          payload: { text: trimmed },
+          summary: trimmed,
+          status: "waiting_for_connection",
+        });
+        if (queued.ok) {
+          state.unsavedTranscriptDraft = null;
+          state.errorMessage = "";
+          state.statusMessage = t("offline_saved_on_device");
+          state.phase = restingPhaseForActiveSlip();
+          state.expecting = resolveCurrentExpectingMode();
+          notify();
+          return;
+        }
+      }
+      state.unsavedTranscriptDraft = {
+        text: trimmed,
+        alternatives: Array.isArray(alternatives) ? alternatives.slice(0, 3) : [],
+        language: state.language,
+      };
+      state.errorMessage = t("unsaved_draft_notice");
+    } else {
+      state.errorMessage = t(key);
+    }
     state.statusMessage = state.errorMessage;
     state.phase = restingPhaseForActiveSlip();
     state.expecting = resolveCurrentExpectingMode();
@@ -2167,6 +2669,160 @@ export async function submitClarifyingSlot({ type, amount, name }) {
   enterConfirmingWithParchi(parchi, { fromClarification: true });
 }
 
+async function saveOfflineVoiceRecording(recResult) {
+  const shopId = state.authShop?.id;
+  if (!shopId) {
+    state.phase = restingPhaseForActiveSlip();
+    state.errorMessage = t("auth_session_expired");
+    notify();
+    return false;
+  }
+  const cid = generateClientRequestId();
+  const audioId = `aud-${cid}`;
+  const stored = await putOfflineAudio(shopId, {
+    id: audioId,
+    blob: recResult.blob,
+    filename: recResult.filename || "recording.webm",
+    mimeType: recResult.mimeType || "audio/webm",
+    sizeBytes: recResult.blob.size,
+    durationSeconds: recResult.durationSeconds,
+    language: state.language,
+    sttMode: state.sttMode || "transcribe",
+    status: "awaiting_transcription",
+    created_at: new Date().toISOString(),
+  });
+  if (!stored.ok) {
+    state.phase = restingPhaseForActiveSlip();
+    state.errorMessage = t(
+      stored.code === "storage_quota_exceeded" ? "err_storage_quota" : "err_local_save_failed"
+    );
+    state.statusMessage = state.errorMessage;
+    notify();
+    return false;
+  }
+  const kb = Math.max(1, Math.round(recResult.blob.size / 1024));
+  const summaryLabel = t("offline_voice_summary", {
+    seconds: recResult.durationSeconds || 0,
+    kb: formatNumber(kb),
+  });
+  await enqueueOfflineOp({
+    operation_type: "offline_voice_note",
+    module: "voice",
+    audio_id: audioId,
+    audio_size_bytes: recResult.blob.size,
+    payload: {
+      durationSeconds: recResult.durationSeconds,
+      sttMode: state.sttMode || "transcribe",
+    },
+    summary: summaryLabel,
+    client_request_id: cid,
+    status: "awaiting_transcription",
+  });
+  state.phase = restingPhaseForActiveSlip();
+  state.finalText = "";
+  state.errorMessage = "";
+  state.voiceNoticeKey = "offline_voice_saved_notice";
+  state.statusMessage = t("offline_voice_saved_notice");
+  notify();
+  return true;
+}
+
+async function finishSarvamRecording(recResult) {
+  if (!recResult || recResult.cancelled) {
+    state.phase = restingPhaseForActiveSlip();
+    state.statusMessage = t("seal_idle");
+    notify();
+    return;
+  }
+  const diag = recResult.diagnostics || {};
+  const quality = recResult.quality || "ok";
+  logDebug(
+    `stt: capture quality=${quality} bytes=${recResult.blob?.size || 0} mime=${recResult.mimeType || "-"} dur=${recResult.durationSeconds}s rms=${diag.avgRms ?? "-"} peak=${diag.peakAmplitude ?? "-"} sil=${diag.silenceRatio ?? "-"} snr=${diag.snrEstimateDb ?? "-"}`
+  );
+
+  if (!recResult.blob || recResult.blob.size < 128 || quality === "empty") {
+    state.phase = restingPhaseForActiveSlip();
+    state.statusMessage = t("err_empty_audio");
+    state.errorMessage = t("err_empty_audio");
+    state.showTypedBox = true;
+    notify();
+    return;
+  }
+
+  if (quality === "silence") {
+    state.phase = restingPhaseForActiveSlip();
+    state.statusMessage = t("err_audio_silence");
+    state.errorMessage = t("err_audio_silence");
+    state.showTypedBox = true;
+    notify();
+    return;
+  }
+
+  // Offline voice capture: retain audio locally in IndexedDB, never invent a transcript or mutate Khata
+  if (!state.isOnline) {
+    await saveOfflineVoiceRecording(recResult);
+    return;
+  }
+
+  state.phase = STATES.INTERPRETING;
+  state.errorMessage = "";
+  state.statusMessage = t("seal_processing_sarvam");
+  notify();
+
+  const reqId = generateClientRequestId();
+  logDebug(
+    `stt: upload bytes=${recResult.blob?.size || 0} mime=${recResult.mimeType || "-"} dur=${recResult.durationSeconds}s lang=${state.language} mode=${state.sttMode || "transcribe"}`
+  );
+  try {
+    const sttRes = await transcribeVoiceAudio({
+      blob: recResult.blob,
+      filename: recResult.filename,
+      language: state.language,
+      mode: state.sttMode || "transcribe",
+      durationSeconds: recResult.durationSeconds,
+      clientRequestId: reqId,
+      audioDiagnostics: diag,
+    });
+    const transcript = String(sttRes?.transcript || "").trim();
+    logDebug(
+      `stt: response status=${sttRes?.provider_status || "ok"} detected=${sttRes?.detected_language || "-"} len=${transcript.length}`
+    );
+    if (!transcript) {
+      const emptyKey =
+        quality === "faint_or_noisy"
+          ? "err_audio_too_faint"
+          : "err_stt_empty_transcript";
+      state.phase = restingPhaseForActiveSlip();
+      state.statusMessage = t(emptyKey);
+      state.errorMessage = t(emptyKey);
+      state.showTypedBox = true;
+      notify();
+      return;
+    }
+    state.attentionOpen = true;
+    state.session.active = true;
+    state.session.paused = false;
+    state.finalText = transcript;
+    notify();
+    await processTranscript(transcript, [], {
+      fromTyped: false,
+      precomputedVoiceSample: recResult.voiceSample || null,
+    });
+  } catch (err) {
+    if (isOfflineNetworkErr(err) && state.authShop?.id) {
+      await saveOfflineVoiceRecording(recResult);
+      return;
+    }
+    const key =
+      err instanceof ApiError ? err.messageKey : "err_stt_unavailable";
+    state.phase = restingPhaseForActiveSlip();
+    state.showTypedBox = true;
+    state.errorMessage = t(key);
+    state.statusMessage = state.errorMessage;
+    notify();
+  }
+}
+
 function beginListening(expectingMode) {
   clearPostSpeechTimer();
 
@@ -2185,9 +2841,74 @@ function beginListening(expectingMode) {
       ? state.language
       : state.recognizerLanguage || state.language;
 
+  const strategy = resolveRecognitionStrategy(listenLanguage);
+  state.activeRecognitionMode = strategy.mode;
+  if (!strategy.canListen) {
+    state.session.paused = true;
+    state.attentionOpen = false;
+    state.showTypedBox = true;
+    if (strategy.mode === "offline_only_missing") {
+      state.showSettings = true;
+    }
+    state.voiceNoticeKey = strategy.reasonKey;
+    state.statusMessage = t(strategy.reasonKey);
+    state.phase = restingPhaseForActiveSlip();
+    notify();
+    return;
+  }
+
+  if (state.voiceNoticeKey && state.voiceNoticeKey !== "no_voice_installed") {
+    state.voiceNoticeKey = null;
+  }
+
+  if (strategy.mode === "sarvam" || strategy.mode === "offline_audio") {
+    stopAudioMonitor();
+    const collectVoice = Boolean(
+      state.securitySummary?.voice_id_enabled && state.securitySummary?.voice_enrolled
+    );
+    const maxDurationMs = state.dataSaverMode ? 15_000 : 29_500;
+    const audioBitsPerSecond = state.dataSaverMode ? 24_000 : 48_000;
+    startMediaRecording({
+      maxDurationMs,
+      captureProfile: "shop_balanced",
+      audioBitsPerSecond,
+      collectVoiceId: collectVoice,
+      onStart: () => {
+        state.phase = STATES.LISTENING;
+        state.micBlocked = false;
+        state.attentionOpen = true;
+        state.statusMessage =
+          strategy.mode === "offline_audio"
+            ? t("seal_recording_offline")
+            : t("seal_recording_sarvam");
+        notify();
+      },
+      onAutoStop: (recResult) => {
+        finishSarvamRecording(recResult);
+      },
+      onError: (errKey) => {
+        if (errKey === "mic_blocked") {
+          state.micBlocked = true;
+          state.session.paused = true;
+          state.showTypedBox = true;
+        }
+        state.phase = restingPhaseForActiveSlip();
+        state.errorMessage = t(errKey);
+        state.statusMessage = state.errorMessage;
+        notify();
+      },
+    });
+    return;
+  }
+
+  if (state.securitySummary?.voice_id_enabled && state.securitySummary?.voice_enrolled) {
+    startUtteranceVoiceCapture();
+  }
+
   const started = startListening({
     language: listenLanguage,
     expecting: state.expecting,
+    processLocally: strategy.processLocally,
     onStart: () => {
       state.phase = STATES.LISTENING;
       state.micBlocked = false;
@@ -2213,17 +2934,20 @@ function beginListening(expectingMode) {
       notify();
     },
     onFinal: (finalTranscript, alternatives) => {
+      stopUtteranceVoiceCapture();
       state.session.lastHeardAt = Date.now();
       state.session.failures = 0;
       processTranscript(finalTranscript, alternatives);
     },
     onFilteredOut: () => {
+      stopUtteranceVoiceCapture();
       // Quietly resume listening after echo/loudness/duration/confidence rejection
       state.phase = restingPhaseForActiveSlip();
       notify();
       scheduleAutoListen(200, resolveCurrentExpectingMode());
     },
     onError: (errorKey) => {
+      stopUtteranceVoiceCapture();
       clearSessionIdleTimer();
 
       if (errorKey === "mic_blocked") {
@@ -2282,6 +3006,48 @@ function beginListening(expectingMode) {
         return;
       }
 
+      if (errorKey === "network_error" || errorKey === "service_unavailable") {
+        state.session.paused = true;
+        state.attentionOpen = false;
+        state.showTypedBox = true;
+        state.phase = restingPhaseForActiveSlip();
+        const isDeviceOffline =
+          typeof navigator !== "undefined" && navigator.onLine === false;
+        if (isDeviceOffline || !state.isOnline) {
+          state.isOnline = false;
+          const localReady =
+            state.offlineCapabilities.supportsOnDevice &&
+            state.offlineLangStatus[listenLanguage] === "available";
+          const contextualKey = localReady
+            ? "voice_offline_ready"
+            : state.offlineCapabilities.supportsOnDevice
+              ? "voice_offline_pack_missing"
+              : "voice_offline_unsupported";
+          state.activeRecognitionMode = localReady ? "local" : "offline_typed";
+          state.voiceNoticeKey = contextualKey;
+          state.errorMessage = "";
+          state.statusMessage = t(contextualKey);
+        } else {
+          state.activeRecognitionMode = "online";
+          state.voiceNoticeKey = null;
+          state.errorMessage = t("speech_service_unavailable");
+          state.statusMessage = state.errorMessage;
+        }
+        notify();
+        return;
+      }
+
+      if (errorKey === "language_not_supported") {
+        state.session.paused = true;
+        state.attentionOpen = false;
+        state.showTypedBox = true;
+        state.phase = restingPhaseForActiveSlip();
+        state.errorMessage = t("language_not_supported");
+        state.statusMessage = state.errorMessage;
+        notify();
+        return;
+      }
+
       state.phase = restingPhaseForActiveSlip();
       state.errorMessage = t(errorKey);
       state.statusMessage = state.errorMessage;
@@ -2309,7 +3075,7 @@ function beginListening(expectingMode) {
  * - If actively listening with open window: pause the session.
  * - If paused: resume session + audio monitor, open attention window, and start listening.
  */
-export function handleSealTap() {
+export async function handleSealTap() {
   clearPostSpeechTimer();
   clearSessionIdleTimer();
 
@@ -2320,6 +3086,13 @@ export function handleSealTap() {
   state.exampleHintText = "";
   disarmParchiVeto();
 
+  // If Sarvam MediaRecorder is actively recording, second tap stops & uploads immediately
+  if (isMediaRecordingActive()) {
+    const recResult = await stopMediaRecording();
+    await finishSarvamRecording(recResult);
+    return;
+  }
+
   // Barge-in while speaking: cancel speech and start listening immediately
   if (isSpeaking()) {
     cancelSpeech("barge-in");
@@ -2328,7 +3101,18 @@ export function handleSealTap() {
     state.session.failures = 0;
     state.session.lastHeardAt = Date.now();
     state.manualTapHelpEligible = true;
-    startAudioMonitor();
+    openAttentionWindow({ startCountdown: true });
+    beginListening(resolveCurrentExpectingMode());
+    return;
+  }
+
+  const strategy = resolveRecognitionStrategy(state.language);
+  if (strategy.mode === "sarvam" || strategy.mode === "offline_audio") {
+    state.session.active = true;
+    state.session.paused = false;
+    state.session.failures = 0;
+    state.session.lastHeardAt = Date.now();
+    state.manualTapHelpEligible = true;
     openAttentionWindow({ startCountdown: true });
     beginListening(resolveCurrentExpectingMode());
     return;
@@ -2440,6 +3224,258 @@ export function toggleQuickSave() {
 
 export function toggleSettings() {
   state.showSettings = !state.showSettings;
+  notify();
+  if (state.showSettings) {
+    refreshOfflineCapabilities();
+  }
+}
+
+function resolveRecognitionStrategy(lang) {
+  const localReady =
+    state.offlineCapabilities.supportsOnDevice &&
+    state.offlineLangStatus[lang] === "available";
+
+  // 1. Explicit offline-only mode uses on-device recognition when installed, otherwise requests install/fallback
+  if (state.offlineOnlyVoice) {
+    if (localReady) {
+      return { canListen: true, processLocally: true, mode: "local" };
+    }
+    if (state.offlineCapabilities.supportsOnDevice) {
+      return {
+        canListen: false,
+        processLocally: false,
+        mode: "offline_only_missing",
+        reasonKey: "voice_offline_only_not_installed",
+      };
+    }
+    return {
+      canListen: false,
+      processLocally: false,
+      mode: "offline_typed",
+      reasonKey: "voice_offline_unsupported",
+    };
+  }
+
+  // 2. When device reports offline, use on-device recognition if installed,
+  //    or capture an offline voice note locally in IndexedDB when MediaRecorder is available.
+  if (!state.isOnline) {
+    if (localReady) {
+      return { canListen: true, processLocally: true, mode: "local" };
+    }
+    if (!state.offlineOnlyVoice && isMediaRecorderSupported()) {
+      return { canListen: true, processLocally: false, mode: "offline_audio" };
+    }
+    return {
+      canListen: false,
+      processLocally: false,
+      mode: "offline_typed",
+      reasonKey: state.offlineCapabilities.supportsOnDevice
+        ? "voice_offline_pack_missing"
+        : "voice_offline_unsupported",
+    };
+  }
+
+  // 3. Default when online: prefer Sarvam AI Saaras v4 MediaRecorder capture when configured/supported,
+  //    or fall back to online SpeechRecognition if Sarvam key is not configured.
+  if (state.voiceProviders?.stt_configured && isMediaRecorderSupported()) {
+    return { canListen: true, processLocally: false, mode: "sarvam" };
+  }
+  if (isSpeechRecognitionSupported()) {
+    return { canListen: true, processLocally: false, mode: "online" };
+  }
+  if (isMediaRecorderSupported()) {
+    return { canListen: true, processLocally: false, mode: "sarvam" };
+  }
+  return {
+    canListen: false,
+    processLocally: false,
+    mode: "offline_typed",
+    reasonKey: "no_chrome",
+  };
+}
+
+export function toggleSttMode() {
+  state.sttMode = state.sttMode === "codemix" ? "transcribe" : "codemix";
+  notify();
+}
+
+function updateRecognitionStatusBanner() {
+  const strategy = resolveRecognitionStrategy(state.language);
+  state.activeRecognitionMode = strategy.mode;
+  const staleOfflineNotices = new Set([
+    "voice_offline_ready",
+    "voice_offline_pack_missing",
+    "voice_offline_only_not_installed",
+    "voice_offline_unsupported",
+    "voice_ready_online",
+    "voice_offline_record_ready",
+  ]);
+
+  if (strategy.mode === "online" || strategy.mode === "sarvam") {
+    if (staleOfflineNotices.has(state.voiceNoticeKey)) {
+      state.voiceNoticeKey = null;
+    }
+    return;
+  }
+
+  if (strategy.mode === "offline_audio") {
+    state.voiceNoticeKey = "voice_offline_record_ready";
+    return;
+  }
+
+  if (strategy.mode === "local") {
+    if (!state.isOnline) {
+      state.voiceNoticeKey = "voice_offline_ready";
+    } else if (staleOfflineNotices.has(state.voiceNoticeKey)) {
+      state.voiceNoticeKey = null;
+    }
+    return;
+  }
+
+  if (strategy.mode === "offline_only_missing") {
+    state.voiceNoticeKey = "voice_offline_only_not_installed";
+    state.showSettings = true;
+    return;
+  }
+
+  state.voiceNoticeKey = strategy.reasonKey;
+  state.showTypedBox = true;
+}
+
+export async function refreshOfflineCapabilities() {
+  const caps = getOnDeviceCapabilities();
+  state.offlineCapabilities = caps;
+  refreshCachedLocaleCodes();
+  if (!caps.supportsOnDevice) {
+    state.offlineLangStatus = Object.fromEntries(
+      SUPPORTED_LANGUAGES.map((lang) => [lang, "unsupported"])
+    );
+    updateRecognitionStatusBanner();
+    notify();
+    return;
+  }
+  state.offlineLangStatus = Object.fromEntries(
+    SUPPORTED_LANGUAGES.map((lang) => [lang, "checking"])
+  );
+  notify();
+  const results = await Promise.all(
+    SUPPORTED_LANGUAGES.map(async (lang) => [
+      lang,
+      await checkOfflineLanguageAvailability(lang),
+    ])
+  );
+  state.offlineLangStatus = Object.fromEntries(results);
+  updateRecognitionStatusBanner();
+  notify();
+}
+
+export async function refreshCachedLocaleCodes() {
+  try {
+    state.cachedLocaleCodes = await getCachedLocaleCodes();
+    notify();
+  } catch {
+    // Ignore storage check errors
+  }
+}
+
+export function hydrateLanguageCatalogue(catalogue) {
+  if (!Array.isArray(catalogue) || catalogue.length === 0) return;
+  mergeRemoteLanguageCatalogue(catalogue);
+  state.languageExpansionList = catalogue;
+  const nextStatus = { ...state.offlineLangStatus };
+  for (const code of SUPPORTED_LANGUAGES) {
+    if (!nextStatus[code]) {
+      nextStatus[code] = state.offlineCapabilities?.supportsOnDevice
+        ? "checking"
+        : "unsupported";
+    }
+  }
+  state.offlineLangStatus = nextStatus;
+}
+
+export async function loadPublicLanguageCatalogue() {
+  try {
+    const catalogue = await fetchLanguageCatalogue();
+    if (Array.isArray(catalogue) && catalogue.length > 0) {
+      hydrateLanguageCatalogue(catalogue);
+      notify();
+    }
+  } catch {
+    // Offline or server unreachable; local registry remains authoritative fallback
+  }
+}
+
+export async function downloadOfflineLocaleAction(lang) {
+  const canonical = normalizeLanguageCode(lang);
+  if (!canonical || !isUiSupported(canonical) || state.offlineLocaleDownloadingLang) {
+    return false;
+  }
+  state.offlineLocaleDownloadingLang = canonical;
+  state.offlineLocaleMessage = "";
+  notify();
+
+  const ok = await prefetchLocale(canonical);
+  state.offlineLocaleDownloadingLang = null;
+  await refreshCachedLocaleCodes();
+  state.offlineLocaleMessage = t(
+    ok ? "offline_locale_downloaded_msg" : "offline_install_failed",
+    { language: localizedLanguageName(canonical) }
+  );
+  notify();
+  return ok;
+}
+
+export function toggleOfflineOnlyVoice() {
+  state.offlineOnlyVoice = !state.offlineOnlyVoice;
+  writeSavedOfflineOnly(state.offlineOnlyVoice);
+  updateRecognitionStatusBanner();
+  notify();
+  if (state.offlineOnlyVoice) {
+    refreshOfflineCapabilities();
+  }
+}
+
+export async function installOfflinePackAction(lang) {
+  const canonical = normalizeLanguageCode(lang);
+  if (!canonical || !isUiSupported(canonical) || state.offlineInstallingLang) {
+    return;
+  }
+  state.offlineInstallingLang = canonical;
+  state.offlineInstallMessage = "";
+  state.offlineLangStatus = {
+    ...state.offlineLangStatus,
+    [canonical]: "downloading",
+  };
+  notify();
+
+  const res = await installOfflineLanguagePack(canonical);
+  state.offlineInstallingLang = null;
+  state.offlineLangStatus = {
+    ...state.offlineLangStatus,
+    [canonical]: res.status,
+  };
+  state.offlineInstallMessage = t(
+    res.installed ? "offline_install_success" : "offline_install_failed",
+    { language: localizedLanguageName(canonical) }
+  );
+  updateRecognitionStatusBanner();
+  notify();
+}
+
+export async function retryUnsavedDraft() {
+  const draft = state.unsavedTranscriptDraft;
+  if (!draft) return;
+  state.unsavedTranscriptDraft = null;
+  state.errorMessage = "";
+  notify();
+  await processTranscript(draft.text, draft.alternatives || [], {
+    fromTyped: true,
+  });
+}
+
+export function discardUnsavedDraft() {
+  state.unsavedTranscriptDraft = null;
+  state.errorMessage = "";
   notify();
 }
 
@@ -2620,7 +3656,7 @@ export async function confirmCurrentParchi({
 
   try {
     if (parchi.kind === "undo" && parchi.undoEntryId != null) {
-      await voidEntry(parchi.undoEntryId);
+      await runWithOwnerStepUp("void_entry", () => voidEntry(parchi.undoEntryId, "Voice undo"));
       const spoken = t("undo_done");
       state.phase = STATES.SAVED;
       state.parchi = null;
@@ -2641,15 +3677,60 @@ export async function confirmCurrentParchi({
       return;
     }
 
-    await createEntry({
+    const existingCust = parchi.resolvedCustomerId
+      ? state.customers.find((c) => Number(c.id) === Number(parchi.resolvedCustomerId))
+      : null;
+    const expectedBalance =
+      existingCust && typeof existingCust.balance === "number" ? existingCust.balance : null;
+    const entryPayload = {
       customer_id: parchi.resolvedCustomerId,
       customer_name: parchi.spokenName || parchi.name,
       type: parchi.type,
       amount: parchi.amount,
       language: state.language,
       spoken_text: parchi.spoken_text,
+      item_note: parchi.item_note || null,
       client_request_id: parchi.client_request_id,
-    });
+      source: parchi.source || "voice",
+      voice_attribution: parchi.voice_attribution || "voice_id_unavailable",
+      expected_customer_balance: expectedBalance,
+    };
+
+    try {
+      await createEntry(entryPayload);
+    } catch (entryErr) {
+      if (isOfflineNetworkErr(entryErr) && state.authShop?.id) {
+        const queued = await enqueueOfflineOp({
+          operation_type: "create_entry",
+          module: "khata",
+          payload: entryPayload,
+          summary: `${entryPayload.customer_name || ""} · ₹${entryPayload.amount} (${entryPayload.type})`,
+          client_request_id: entryPayload.client_request_id,
+        });
+        if (!queued.ok) return;
+        if (state.activeReviewQueueId) {
+          await completeQueuedConfirmation(state.authShop.id, state.activeReviewQueueId);
+          state.activeReviewQueueId = null;
+          await refreshLocalSyncView();
+        }
+        state.phase = STATES.IDLE;
+        state.parchi = null;
+        state.pending = null;
+        state.chooseContext = null;
+        state.expecting = "command";
+        state.voiceNoticeKey = "offline_saved_on_device";
+        state.statusMessage = t("offline_saved_on_device");
+        notify();
+        return;
+      }
+      throw entryErr;
+    }
+
+    if (state.activeReviewQueueId && state.authShop?.id) {
+      await completeQueuedConfirmation(state.authShop.id, state.activeReviewQueueId);
+      state.activeReviewQueueId = null;
+      await refreshLocalSyncView();
+    }
 
     const spokenSaved = t("saved_spoken");
     state.phase = STATES.SAVED;
@@ -2797,9 +3878,10 @@ export async function loadSampleKhata() {
   }
 }
 
-export function switchLanguage(lang) {
-  if (!SUPPORTED_LANGUAGES.includes(lang)) {
-    return;
+export async function switchLanguage(lang) {
+  const canonical = normalizeLanguageCode(lang);
+  if (!canonical || !isUiSupported(canonical)) {
+    return false;
   }
   clearPostSpeechTimer();
   clearSessionIdleTimer();
@@ -2807,14 +3889,18 @@ export function switchLanguage(lang) {
   stopListening("language-switch");
   cancelSpeech("language-switch");
 
+  const switched = await setLanguage(canonical);
+  if (!switched) {
+    return false;
+  }
+
   state.manualLockUntil = Date.now() + MANUAL_LANG_LOCK_MS;
   resetAutoLangProbe();
   state.exampleHintText = "";
-  state.recognizerLanguage = lang;
-  recordLanguageSuccess(lang);
-  logDebug(`auto-lang: manual tab switch -> ${lang} (lock 120s)`);
-
-  setLanguage(lang);
+  state.recognizerLanguage = canonical;
+  recordLanguageSuccess(canonical);
+  logDebug(`auto-lang: manual switch -> ${canonical} (lock 120s)`);
+  await refreshCachedLocaleCodes();
   notify();
 
   if (state.session.active && !state.session.paused) {
@@ -2823,6 +3909,7 @@ export function switchLanguage(lang) {
     notify();
     speakAndContinueSession(greeting, resolveCurrentExpectingMode());
   }
+  return true;
 }
 
 export function toggleTypedBox() {
@@ -2837,7 +3924,1715 @@ export function setMobileTab(tab) {
   }
 }
 
+export function setActiveSection(section) {
+  const valid = ["overview", "khata", "promises", "lost_sales", "deliveries", "security"];
+  if (!valid.includes(section)) {
+    return;
+  }
+  state.activeSection = section;
+  state.mobileTab = "khata";
+  notify();
+  if (section === "security") {
+    loadSecurityWorkspace();
+  }
+}
+
+export function setSecurityTab(tab) {
+  const valid = ["lock", "voice_id", "staff", "approvals", "history"];
+  if (!valid.includes(tab)) return;
+  state.activeSecurityTab = tab;
+  state.securityMessage = "";
+  state.securityError = "";
+  notify();
+  if (tab === "history" || tab === "approvals" || tab === "staff") {
+    loadSecurityWorkspace();
+  }
+}
+
+export async function runWithOwnerStepUp(actionLabel, fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "owner_step_up_required") {
+      await requestOwnerStepUp(actionLabel, err.details?.methods || ["password"]);
+      return fn();
+    }
+    throw err;
+  }
+}
+
+export function requestOwnerStepUp(actionLabel, methods = ["password"]) {
+  return new Promise((resolve, reject) => {
+    state.stepUpPrompt = {
+      actionLabel,
+      methods: Array.isArray(methods) && methods.length > 0 ? methods : ["password"],
+      error: "",
+      submitting: false,
+      resolve,
+      reject,
+    };
+    notify();
+  });
+}
+
+export async function submitStepUp(payload) {
+  const prompt = state.stepUpPrompt;
+  if (!prompt) return false;
+  prompt.submitting = true;
+  prompt.error = "";
+  notify();
+  try {
+    const res = await verifyOwnerStepUp(payload);
+    if (res?.security) state.securitySummary = res.security;
+    state.stepUpPrompt = null;
+    notify();
+    prompt.resolve(true);
+    return true;
+  } catch (err) {
+    prompt.submitting = false;
+    prompt.error =
+      err instanceof ApiError ? t(err.messageKey) : t("err_step_up_failed");
+    notify();
+    return false;
+  }
+}
+
+export function cancelStepUp() {
+  const prompt = state.stepUpPrompt;
+  if (!prompt) return;
+  state.stepUpPrompt = null;
+  notify();
+  prompt.reject(new ApiError("err_step_up_cancelled", 403, "step_up_cancelled"));
+}
+
+export async function beginPasskeyStepUpAssertion() {
+  const challengeData = await createPasskeyChallenge("authenticate");
+  if (!window.PublicKeyCredential || !navigator.credentials?.get) {
+    throw new Error("Passkeys not supported on this browser.");
+  }
+  const b64ToBytes = (str) => {
+    const pad = "=".repeat((4 - (str.length % 4)) % 4);
+    const bin = window.atob(str.replace(/-/g, "+").replace(/_/g, "/") + pad);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+    return arr;
+  };
+  const bytesToB64 = (buf) => {
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    return window.btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  };
+  const cred = await navigator.credentials.get({
+    publicKey: {
+      challenge: b64ToBytes(challengeData.challenge),
+      allowCredentials: (challengeData.allow_credentials || []).map((id) => ({
+        id: b64ToBytes(id),
+        type: "public-key",
+      })),
+      userVerification: "preferred",
+      timeout: 60000,
+    },
+  });
+  return {
+    method: "passkey",
+    credential_id: cred.id,
+    client_data_b64: bytesToB64(cred.response.clientDataJSON),
+    authenticator_data_b64: bytesToB64(cred.response.authenticatorData),
+    signature_b64: bytesToB64(cred.response.signature),
+  };
+}
+
+export async function loadSecurityWorkspace() {
+  try {
+    const statusRes = await fetchSecurityStatus();
+    if (statusRes?.security) state.securitySummary = statusRes.security;
+    if (state.securitySummary?.is_owner) {
+      const [staffRes, appRes, auditRes, notifRes] = await Promise.all([
+        fetchStaffAccounts().catch(() => null),
+        fetchPendingApprovals().catch(() => null),
+        fetchAuditEvents(state.auditModuleFilter || "all", 50).catch(() => null),
+        fetchSecurityNotifications(30).catch(() => null),
+      ]);
+      if (staffRes?.accounts) state.staffAccounts = staffRes.accounts;
+      if (appRes?.approvals) state.pendingApprovals = appRes.approvals;
+      if (auditRes?.events) state.auditEvents = auditRes.events;
+      if (notifRes?.notifications) state.securityNotifications = notifRes.notifications;
+    }
+    notify();
+  } catch (err) {
+    console.error("Failed to load security workspace:", err);
+  }
+}
+
+export async function lockOwnerAction() {
+  try {
+    const res = await lockOwnerSession();
+    if (res?.security) state.securitySummary = res.security;
+    state.securityMessage = t("sec_locked_now_msg");
+    state.securityError = "";
+    notify();
+  } catch (err) {
+    state.securityError = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+  }
+}
+
+export async function updateSecuritySettingsAction(patch) {
+  state.securityError = "";
+  state.securityMessage = "";
+  try {
+    const res = await runWithOwnerStepUp("update_security_settings", () =>
+      updateSecuritySettings(patch)
+    );
+    if (res?.security) state.securitySummary = res.security;
+    state.securityMessage = t("sec_settings_saved");
+    await loadSecurityWorkspace();
+    return true;
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "step_up_cancelled") return false;
+    state.securityError = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+    return false;
+  }
+}
+
+export async function registerPasskeyAction(label) {
+  state.securityError = "";
+  state.securityMessage = "";
+  try {
+    await runWithOwnerStepUp("register_passkey", async () => {
+      if (!window.PublicKeyCredential || !navigator.credentials?.create) {
+        throw new Error("Passkeys not supported on this browser.");
+      }
+      const b64ToBytes = (str) => {
+        const pad = "=".repeat((4 - (str.length % 4)) % 4);
+        const bin = window.atob(str.replace(/-/g, "+").replace(/_/g, "/") + pad);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+        return arr;
+      };
+      const bytesToB64 = (buf) => {
+        const bytes = new Uint8Array(buf);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+        return window.btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      };
+      const chal = await createPasskeyChallenge("register");
+      const cred = await navigator.credentials.create({
+        publicKey: {
+          challenge: b64ToBytes(chal.challenge),
+          rp: { name: state.authShop?.name || "KHATA", id: window.location.hostname },
+          user: {
+            id: b64ToBytes(chal.user.id),
+            name: chal.user.name,
+            displayName: chal.user.displayName,
+          },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          authenticatorSelection: { userVerification: "preferred", residentKey: "preferred" },
+          timeout: 60000,
+        },
+      });
+      const spki = cred.response.getPublicKey?.();
+      if (!spki) {
+        throw new Error("Browser did not expose SPKI public key for passkey.");
+      }
+      await registerOwnerPasskey({
+        credential_id: cred.id,
+        client_data_b64: bytesToB64(cred.response.clientDataJSON),
+        public_key_spki_b64: bytesToB64(spki),
+        label: label || "Owner Device",
+      });
+    });
+    state.securityMessage = t("sec_passkey_saved");
+    await loadSecurityWorkspace();
+    return true;
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "step_up_cancelled") return false;
+    state.securityError =
+      err instanceof ApiError ? t(err.messageKey) : err?.message || t("server_unreachable");
+    notify();
+    return false;
+  }
+}
+
+export async function deletePasskeyAction(passkeyId) {
+  state.securityError = "";
+  try {
+    await runWithOwnerStepUp("delete_passkey", () => deleteOwnerPasskey(passkeyId));
+    await loadSecurityWorkspace();
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "step_up_cancelled") return;
+    state.securityError = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+  }
+}
+
+export async function createStaffAction(payload) {
+  state.securityError = "";
+  state.securityMessage = "";
+  try {
+    await runWithOwnerStepUp("create_staff", () => createStaffAccount(payload));
+    state.securityMessage = t("sec_staff_created");
+    await loadSecurityWorkspace();
+    return true;
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "step_up_cancelled") return false;
+    state.securityError = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+    return false;
+  }
+}
+
+export async function updateStaffAction(userId, patch) {
+  state.securityError = "";
+  try {
+    await runWithOwnerStepUp("update_staff", () => updateStaffAccount(userId, patch));
+    await loadSecurityWorkspace();
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "step_up_cancelled") return;
+    state.securityError = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+  }
+}
+
+export async function decideApprovalAction(module, recordId, decision, reason = null) {
+  state.securityError = "";
+  try {
+    await runWithOwnerStepUp("decide_approval", () =>
+      decidePendingApproval(module, recordId, decision, reason)
+    );
+    await Promise.all([refreshLedgerData(), loadSecurityWorkspace()]);
+    return true;
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "step_up_cancelled") return false;
+    state.securityError = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+    return false;
+  }
+}
+
+export async function enrolVoiceIdAction(samples, consentAccepted) {
+  state.securityError = "";
+  state.securityMessage = "";
+  try {
+    const res = await runWithOwnerStepUp("enrol_voice_id", () =>
+      enrolVoiceId(samples, consentAccepted)
+    );
+    if (res?.security) state.securitySummary = res.security;
+    state.securityMessage = t("sec_voice_enrolled_ok");
+    await loadSecurityWorkspace();
+    return true;
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "step_up_cancelled") return false;
+    state.securityError = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+    return false;
+  }
+}
+
+export async function deleteVoiceIdAction() {
+  state.securityError = "";
+  try {
+    const res = await runWithOwnerStepUp("delete_voice_id", () => deleteVoiceId());
+    if (res?.security) state.securitySummary = res.security;
+    state.securityMessage = t("sec_voice_deleted_ok");
+    await loadSecurityWorkspace();
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "step_up_cancelled") return;
+    state.securityError = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+  }
+}
+
+export async function setAuditModuleFilterAction(module) {
+  state.auditModuleFilter = module || "all";
+  await loadSecurityWorkspace();
+}
+
+export async function verifyAuditChainAction() {
+  state.securityError = "";
+  try {
+    state.auditVerification = await verifyAuditChain();
+    notify();
+  } catch (err) {
+    state.securityError = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+  }
+}
+
+export async function createAuditCheckpointAction() {
+  state.securityError = "";
+  try {
+    await runWithOwnerStepUp("create_checkpoint", () => createAuditCheckpoint());
+    state.auditVerification = await verifyAuditChain();
+    state.securityMessage = t("sec_checkpoint_saved");
+    await loadSecurityWorkspace();
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "step_up_cancelled") return;
+    state.securityError = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+  }
+}
+
+export async function markNotificationReadAction(notificationId) {
+  try {
+    await runWithOwnerStepUp("mark_notification_read", () =>
+      markSecurityNotificationRead(notificationId)
+    );
+    await loadSecurityWorkspace();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function correctEntryAction(entryId, { amount, type = null, item_note = null, reason }) {
+  try {
+    const reqId = generateClientRequestId();
+    const res = await runWithOwnerStepUp("correct_entry", () =>
+      correctEntry(entryId, {
+        amount: Number(amount),
+        type,
+        item_note,
+        reason,
+        client_request_id: reqId,
+        source: "manual",
+      })
+    );
+    await refreshLedgerData();
+    return res;
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "step_up_cancelled") return null;
+    state.errorMessage = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+    return null;
+  }
+}
+
+export async function voidEntryWithReasonAction(entryId, reason = null) {
+  try {
+    const res = await runWithOwnerStepUp("void_entry", () => voidEntry(entryId, reason));
+    await refreshLedgerData();
+    return res;
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "step_up_cancelled") return null;
+    state.errorMessage = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+    return null;
+  }
+}
+
+export async function approveDeliveryAction(deliveryId, notes = null) {
+  try {
+    const res = await runWithOwnerStepUp("approve_delivery", () =>
+      approveDeliveryDiscrepancy(deliveryId, notes)
+    );
+    if (res?.delivery) state.activeDeliveryDetail = res.delivery;
+    await refreshLedgerData();
+    return res?.delivery || null;
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "step_up_cancelled") return null;
+    state.errorMessage = err instanceof ApiError ? t(err.messageKey) : t("server_unreachable");
+    notify();
+    return null;
+  }
+}
+
+export async function setPromiseFilter(statusFilter) {
+  state.promiseFilter = statusFilter;
+  notify();
+  try {
+    state.promisesData = await fetchPromises({ status: statusFilter });
+    notify();
+  } catch (err) {
+    console.error("Failed to filter promises:", err);
+  }
+}
+
+export async function openPromiseDetail(commitmentId) {
+  if (commitmentId == null) {
+    state.activePromiseDetail = null;
+    notify();
+    return;
+  }
+  try {
+    const res = await fetchPromiseDetail(commitmentId);
+    state.activePromiseDetail = res?.commitment || null;
+    state.activeSection = "promises";
+    state.mobileTab = "khata";
+    notify();
+  } catch (err) {
+    console.error("Failed to load promise detail:", err);
+  }
+}
+
+export async function createManualEntryAction({ customer_id = null, customer_name, type, amount, item_note = null }) {
+  const cleanName = String(customer_name || "").trim();
+  const parsedAmt = parseInt(amount, 10);
+  if (!cleanName && !customer_id) {
+    state.errorMessage = t("invalid_name");
+    notify();
+    return false;
+  }
+  if (!Number.isFinite(parsedAmt) || parsedAmt < 1 || parsedAmt > 10_000_000) {
+    state.errorMessage = t("invalid_amount");
+    notify();
+    return false;
+  }
+  const cleanType = type === "payment" ? "payment" : "credit";
+  const matchedCust =
+    customer_id != null
+      ? state.customers.find((c) => Number(c.id) === Number(customer_id))
+      : state.customers.find(
+          (c) => String(c.display_name || "").trim().toLowerCase() === cleanName.toLowerCase()
+        );
+  const reqId = generateClientRequestId();
+  const payload = {
+    customer_id: matchedCust ? matchedCust.id : customer_id,
+    customer_name: matchedCust ? matchedCust.display_name : cleanName,
+    type: cleanType,
+    amount: parsedAmt,
+    language: state.language,
+    item_note: item_note ? String(item_note).trim() : null,
+    client_request_id: reqId,
+    source: "manual",
+    voice_attribution: "voice_id_unavailable",
+    expected_customer_balance:
+      matchedCust && typeof matchedCust.balance === "number" ? matchedCust.balance : null,
+  };
+  if (!state.isOnline && state.authShop?.id) {
+    const queued = await enqueueOfflineOp({
+      operation_type: "create_entry",
+      module: "khata",
+      payload,
+      summary: `${payload.customer_name} · ₹${parsedAmt} (${cleanType})`,
+      client_request_id: reqId,
+    });
+    if (queued.ok) {
+      state.voiceNoticeKey = "offline_saved_on_device";
+      state.statusMessage = t("offline_saved_on_device");
+      notify();
+    }
+    return queued.ok;
+  }
+  try {
+    await createEntry(payload);
+    await refreshLedgerData();
+    return true;
+  } catch (err) {
+    if (isOfflineNetworkErr(err) && state.authShop?.id) {
+      const queued = await enqueueOfflineOp({
+        operation_type: "create_entry",
+        module: "khata",
+        payload,
+        summary: `${payload.customer_name} · ₹${parsedAmt} (${cleanType})`,
+        client_request_id: reqId,
+      });
+      if (queued.ok) {
+        state.voiceNoticeKey = "offline_saved_on_device";
+        state.statusMessage = t("offline_saved_on_device");
+        notify();
+      }
+      return queued.ok;
+    }
+    state.errorMessage =
+      err instanceof ApiError && err.messageKey !== "server_unreachable"
+        ? t(err.messageKey)
+        : t("err_save_failed");
+    notify();
+    return false;
+  }
+}
+
+export async function fulfilPromiseAction(commitmentId, payload) {
+  const reqId = generateClientRequestId();
+  const existingItem =
+    (state.promisesData?.commitments || []).find((c) => Number(c.id) === Number(commitmentId)) ||
+    (state.activePromiseDetail?.id === commitmentId ? state.activePromiseDetail : null);
+  const fullPayload = {
+    ...payload,
+    client_request_id: reqId,
+    expected_updated_at: existingItem?.updated_at || null,
+  };
+  const queueOfflineFulfil = async () => {
+    const queued = await enqueueOfflineOp({
+      operation_type: "fulfil_promise",
+      module: "promises",
+      payload: { commitment_id: commitmentId, body: fullPayload },
+      summary: `${existingItem?.party_name || `#${commitmentId}`} · ${payload.mark_fulfilled ? t("status_fulfilled") : t("status_partially_fulfilled")}`,
+      client_request_id: reqId,
+    });
+    if (queued.ok) {
+      state.voiceNoticeKey = "offline_saved_on_device";
+      state.statusMessage = t("offline_saved_on_device");
+      notify();
+    }
+  };
+  if (!state.isOnline && state.authShop?.id) {
+    await queueOfflineFulfil();
+    return;
+  }
+  try {
+    const res = await fulfilPromise(commitmentId, fullPayload);
+    if (res?.commitment) {
+      state.activePromiseDetail = res.commitment;
+    }
+    await refreshLedgerData();
+  } catch (err) {
+    if (isOfflineNetworkErr(err) && state.authShop?.id) {
+      await queueOfflineFulfil();
+      return;
+    }
+    state.errorMessage =
+      err instanceof ApiError && err.messageKey !== "server_unreachable"
+        ? t(err.messageKey)
+        : t("err_update_commitment");
+    notify();
+  }
+}
+
+export async function createManualPromiseAction(payload) {
+  if (!payload?.party_name || !String(payload.party_name).trim() || !payload?.description || !String(payload.description).trim()) {
+    state.errorMessage = t("err_enter_party");
+    notify();
+    return;
+  }
+  const reqId = generateClientRequestId();
+  const fullPayload = {
+    ...payload,
+    client_request_id: reqId,
+  };
+  const queueOfflinePromise = async () => {
+    const queued = await enqueueOfflineOp({
+      operation_type: "create_promise",
+      module: "promises",
+      payload: fullPayload,
+      summary: `${fullPayload.party_name} · ${fullPayload.description}`,
+      client_request_id: reqId,
+    });
+    if (queued.ok) {
+      state.voiceNoticeKey = "offline_saved_on_device";
+      state.statusMessage = t("offline_saved_on_device");
+      notify();
+    }
+  };
+  if (!state.isOnline && state.authShop?.id) {
+    await queueOfflinePromise();
+    return;
+  }
+  try {
+    await createPromise(fullPayload);
+    await refreshLedgerData();
+  } catch (err) {
+    if (isOfflineNetworkErr(err) && state.authShop?.id) {
+      await queueOfflinePromise();
+      return;
+    }
+    state.errorMessage =
+      err instanceof ApiError && err.messageKey !== "server_unreachable"
+        ? t(err.messageKey)
+        : t("err_save_commitment");
+    notify();
+  }
+}
+
+export async function setLostSalesPeriod(period, startDate = "", endDate = "") {
+  state.lostSalesPeriod = period;
+  notify();
+  try {
+    state.lostSalesData = await fetchLostSales({
+      period,
+      start_date: startDate,
+      end_date: endDate,
+    });
+    notify();
+  } catch (err) {
+    console.error("Failed to load lost sales:", err);
+  }
+}
+
+export async function createManualLostSaleAction(payload) {
+  if (!payload?.product_name || !String(payload.product_name).trim()) {
+    state.errorMessage = t("err_enter_product");
+    notify();
+    return;
+  }
+  const reqId = generateClientRequestId();
+  const fullPayload = {
+    ...payload,
+    client_request_id: reqId,
+  };
+  const queueOfflineLost = async () => {
+    const queued = await enqueueOfflineOp({
+      operation_type: "create_lost_sale",
+      module: "lost_sales",
+      payload: fullPayload,
+      summary: `${fullPayload.product_name} (${fullPayload.customer_count || 1})`,
+      client_request_id: reqId,
+    });
+    if (queued.ok) {
+      state.voiceNoticeKey = "offline_saved_on_device";
+      state.statusMessage = t("offline_saved_on_device");
+      notify();
+    }
+  };
+  if (!state.isOnline && state.authShop?.id) {
+    await queueOfflineLost();
+    return;
+  }
+  try {
+    await createLostSale(fullPayload);
+    await refreshLedgerData();
+  } catch (err) {
+    if (isOfflineNetworkErr(err) && state.authShop?.id) {
+      await queueOfflineLost();
+      return;
+    }
+    state.errorMessage =
+      err instanceof ApiError && err.messageKey !== "server_unreachable"
+        ? t(err.messageKey)
+        : t("err_record_lost_sale");
+    notify();
+  }
+}
+
+export async function updateLostSaleReasonAction(eventId, reason) {
+  try {
+    await updateLostSaleReason(eventId, reason);
+    await refreshLedgerData();
+  } catch (err) {
+    state.errorMessage =
+      err instanceof ApiError && err.messageKey !== "server_unreachable"
+        ? t(err.messageKey)
+        : t("err_update_reason");
+    notify();
+  }
+}
+
+export async function openDeliveryDetail(deliveryId) {
+  if (deliveryId == null) {
+    state.activeDeliveryDetail = null;
+    notify();
+    return;
+  }
+  try {
+    const res = await fetchDeliveryDetail(deliveryId);
+    state.activeDeliveryDetail = res?.delivery || null;
+    state.activeSection = "deliveries";
+    state.mobileTab = "khata";
+    notify();
+  } catch (err) {
+    console.error("Failed to load delivery detail:", err);
+  }
+}
+
+export async function createManualDeliveryAction(payload) {
+  if (!payload?.supplier_name || !String(payload.supplier_name).trim() || !Array.isArray(payload.items) || payload.items.length === 0) {
+    state.errorMessage = t("err_enter_supplier");
+    notify();
+    return null;
+  }
+  const reqId = generateClientRequestId();
+  const fullPayload = {
+    ...payload,
+    client_request_id: reqId,
+  };
+  const queueOfflineDelivery = async () => {
+    const queued = await enqueueOfflineOp({
+      operation_type: "create_delivery",
+      module: "deliveries",
+      payload: fullPayload,
+      summary: `${fullPayload.supplier_name} · ${fullPayload.items[0]?.product_name || ""}`,
+      client_request_id: reqId,
+    });
+    if (queued.ok) {
+      state.voiceNoticeKey = "offline_saved_on_device";
+      state.statusMessage = t("offline_saved_on_device");
+      notify();
+    }
+    return null;
+  };
+  if (!state.isOnline && state.authShop?.id) {
+    return queueOfflineDelivery();
+  }
+  try {
+    const res = await createDelivery(fullPayload);
+    if (res?.delivery) {
+      state.activeDeliveryDetail = res.delivery;
+    }
+    await refreshLedgerData();
+    return res?.delivery || null;
+  } catch (err) {
+    if (isOfflineNetworkErr(err) && state.authShop?.id) {
+      return queueOfflineDelivery();
+    }
+    state.errorMessage =
+      err instanceof ApiError && err.messageKey !== "server_unreachable"
+        ? t(err.messageKey)
+        : t("err_save_delivery");
+    notify();
+    return null;
+  }
+}
+
+export async function createCommitmentsFromDeliveryAction(deliveryId, itemIds = null) {
+  try {
+    const res = await createCommitmentsFromDelivery(deliveryId, {
+      item_ids: itemIds,
+      due_condition: "next delivery",
+    });
+    await refreshLedgerData();
+    return res?.commitments || [];
+  } catch (err) {
+    state.errorMessage =
+      err instanceof ApiError && err.messageKey !== "server_unreachable"
+        ? t(err.messageKey)
+        : t("err_create_commitments");
+    notify();
+    return [];
+  }
+}
+
+function enterBusinessDraft(res) {
+  const data = res.module_data || {};
+  state.parchi = null;
+  state.pending = null;
+  state.answer = null;
+  state.chooseContext = null;
+  state.errorMessage = "";
+  state.phase = STATES.CONFIRMING;
+  state.expecting = "confirm";
+
+  let spoken = "";
+  if (res.intent === "ADD_PROMISE") {
+    state.businessDraft = {
+      kind: "ADD_PROMISE",
+      clientRequestId: generateClientRequestId(),
+      party_name: data.party_name || "",
+      party_kind: data.party_kind || "supplier",
+      commitment_type: data.commitment_type || "product_delivery",
+      description: data.description || state.finalText || "",
+      item_name: data.item_name || "",
+      quantity: data.quantity ?? "",
+      unit: data.unit || "",
+      amount: data.amount ?? "",
+      due_date: data.due_date || "",
+      due_condition: data.due_condition || "",
+      original_transcript: data.original_transcript || state.finalText || "",
+    };
+    spoken = data.party_name
+      ? t("spoken_promise_confirm", {
+          party: data.party_name,
+          description: data.description,
+        })
+      : t("spoken_promise_need_party");
+  } else if (res.intent === "UPDATE_PROMISE") {
+    const matches = res.result?.matches || [];
+    state.businessDraft = {
+      kind: "UPDATE_PROMISE",
+      matches,
+      selectedId: matches.length === 1 ? matches[0].id : null,
+      fulfilled_quantity_delta: data.fulfilled_quantity_delta ?? "",
+      mark_fulfilled: Boolean(data.mark_fulfilled),
+      transcript: data.original_transcript || state.finalText || "",
+    };
+    if (matches.length === 0) {
+      spoken = t("spoken_promise_update_none");
+    } else if (matches.length > 1) {
+      spoken = t("spoken_promise_update_multi", {
+        count: formatNumber(matches.length),
+      });
+    } else {
+      spoken = t("spoken_promise_update_one", {
+        party: matches[0].party_name,
+        description: matches[0].description,
+      });
+    }
+  } else if (res.intent === "ADD_LOST_SALE") {
+    state.businessDraft = {
+      kind: "ADD_LOST_SALE",
+      clientRequestId: generateClientRequestId(),
+      product_name: data.product_name || "",
+      customer_count: data.customer_count ?? 1,
+      requested_quantity: data.requested_quantity ?? "",
+      unit: data.unit || "",
+      reason: data.reason || "out_of_stock",
+      notes: "",
+      original_transcript: data.original_transcript || state.finalText || "",
+    };
+    const countLabel = formatNumber(state.businessDraft.customer_count || 1);
+    spoken = data.product_name
+      ? t("spoken_lost_sale_confirm", {
+          customers: countLabel,
+          product: data.product_name,
+        })
+      : t("spoken_lost_sale_need_product");
+  } else if (res.intent === "AUDIT_DELIVERY") {
+    state.businessDraft = {
+      kind: "AUDIT_DELIVERY",
+      clientRequestId: generateClientRequestId(),
+      supplier_name: data.supplier_name || "",
+      delivery_reference: "",
+      items: (data.items || []).map((it) => ({ ...it })),
+      original_transcript: data.original_transcript || state.finalText || "",
+    };
+    const missingTotal = (data.items || []).filter((i) => i.missing_quantity > 0).length;
+    const dmgTotal = (data.items || []).filter((i) => i.damaged_quantity > 0).length;
+    spoken = data.supplier_name
+      ? t("spoken_delivery_confirm", {
+          supplier: data.supplier_name,
+          missing: formatNumber(missingTotal),
+          damaged: formatNumber(dmgTotal),
+        })
+      : t("spoken_delivery_need_supplier");
+  }
+
+  state.statusMessage = spoken;
+  notify();
+  openAttentionWindow({ startCountdown: true, questionPending: true });
+  speakAndContinueSession(spoken, "confirm");
+}
+
+export function updateBusinessDraft(patch) {
+  if (!state.businessDraft) return;
+  state.businessDraft = { ...state.businessDraft, ...patch };
+  notify();
+}
+
+export function cancelBusinessDraft() {
+  state.businessDraft = null;
+  state.phase = STATES.IDLE;
+  state.expecting = "command";
+  const spoken = t("cancelled_spoken");
+  state.statusMessage = spoken;
+  state.errorMessage = "";
+  notify();
+  speakAndContinueSession(spoken, "command");
+}
+
+export async function confirmBusinessDraft() {
+  const draft = state.businessDraft;
+  if (!draft || state.phase === STATES.SAVING) return;
+
+  state.phase = STATES.SAVING;
+  state.errorMessage = "";
+  state.statusMessage = t("seal_busy");
+  notify();
+
+  try {
+    let spoken = t("saved_spoken");
+    if (draft.kind === "ADD_PROMISE") {
+      if (!draft.party_name || !draft.party_name.trim()) {
+        state.phase = STATES.CONFIRMING;
+        state.errorMessage = t("err_enter_party");
+        notify();
+        return;
+      }
+      await createPromise({
+        party_name: draft.party_name.trim(),
+        party_kind: draft.party_kind || "supplier",
+        commitment_type: draft.commitment_type || "product_delivery",
+        description: (draft.description || draft.original_transcript || t("parchi_confirm_promise")).trim(),
+        item_name: draft.item_name ? draft.item_name.trim() : null,
+        quantity: draft.quantity !== "" && draft.quantity != null ? Number(draft.quantity) : null,
+        unit: draft.unit ? draft.unit.trim() : null,
+        amount: draft.amount !== "" && draft.amount != null ? parseInt(draft.amount, 10) : null,
+        due_date: draft.due_date || null,
+        due_condition: draft.due_condition || null,
+        original_transcript: draft.original_transcript || null,
+        client_request_id: draft.clientRequestId,
+        source: draft.source || state.lastInputSource || "voice",
+        voice_attribution: draft.voice_attribution || state.lastVoiceAttribution || "voice_id_unavailable",
+      });
+      state.activeSection = "promises";
+      spoken = t("spoken_promise_saved", { party: draft.party_name });
+    } else if (draft.kind === "UPDATE_PROMISE") {
+      if (!draft.selectedId) {
+        state.phase = STATES.CONFIRMING;
+        state.errorMessage = t("err_select_commitment");
+        notify();
+        return;
+      }
+      await fulfilPromise(draft.selectedId, {
+        fulfilled_quantity_delta:
+          draft.fulfilled_quantity_delta !== "" && draft.fulfilled_quantity_delta != null
+            ? Number(draft.fulfilled_quantity_delta)
+            : null,
+        mark_fulfilled: Boolean(draft.mark_fulfilled),
+        transcript: draft.transcript || null,
+        source: draft.source || state.lastInputSource || "voice",
+        voice_attribution: draft.voice_attribution || state.lastVoiceAttribution || "voice_id_unavailable",
+      });
+      state.activeSection = "promises";
+      spoken = t("spoken_promise_updated");
+    } else if (draft.kind === "ADD_LOST_SALE") {
+      if (!draft.product_name || !draft.product_name.trim()) {
+        state.phase = STATES.CONFIRMING;
+        state.errorMessage = t("err_enter_product");
+        notify();
+        return;
+      }
+      await createLostSale({
+        product_name: draft.product_name.trim(),
+        customer_count:
+          draft.customer_count !== "" && draft.customer_count != null
+            ? parseInt(draft.customer_count, 10)
+            : null,
+        requested_quantity:
+          draft.requested_quantity !== "" && draft.requested_quantity != null
+            ? Number(draft.requested_quantity)
+            : null,
+        unit: draft.unit ? draft.unit.trim() : null,
+        reason: draft.reason || "out_of_stock",
+        notes: draft.notes || null,
+        original_transcript: draft.original_transcript || null,
+        client_request_id: draft.clientRequestId,
+        source: draft.source || state.lastInputSource || "voice",
+        voice_attribution: draft.voice_attribution || state.lastVoiceAttribution || "voice_id_unavailable",
+      });
+      state.activeSection = "lost_sales";
+      spoken = t("spoken_lost_sale_saved", { product: draft.product_name });
+    } else if (draft.kind === "AUDIT_DELIVERY") {
+      if (!draft.supplier_name || !draft.supplier_name.trim()) {
+        state.phase = STATES.CONFIRMING;
+        state.errorMessage = t("err_enter_supplier");
+        notify();
+        return;
+      }
+      const res = await createDelivery({
+        supplier_name: draft.supplier_name.trim(),
+        delivery_reference: draft.delivery_reference || null,
+        items: draft.items,
+        original_transcript: draft.original_transcript || null,
+        client_request_id: draft.clientRequestId,
+        source: draft.source || state.lastInputSource || "voice",
+        voice_attribution: draft.voice_attribution || state.lastVoiceAttribution || "voice_id_unavailable",
+      });
+      const savedDelivery = res?.delivery;
+      state.activeSection = "deliveries";
+      if (savedDelivery && savedDelivery.has_discrepancy) {
+        state.activeDeliveryDetail = savedDelivery;
+        await refreshLedgerData();
+        state.businessDraft = {
+          kind: "DELIVERY_PROMISE_OFFER",
+          deliveryId: savedDelivery.id,
+          supplierName: savedDelivery.supplier_name,
+          missingCount: savedDelivery.missing_item_count,
+          damagedCount: savedDelivery.damaged_item_count,
+        };
+        state.phase = STATES.CONFIRMING;
+        state.expecting = "confirm";
+        const offerSpoken = t("spoken_delivery_offer", {
+          supplier: savedDelivery.supplier_name,
+        });
+        state.statusMessage = offerSpoken;
+        notify();
+        speakAndContinueSession(offerSpoken, "confirm");
+        return;
+      }
+      spoken = t("spoken_delivery_saved");
+    } else if (draft.kind === "DELIVERY_PROMISE_OFFER") {
+      const created = await createCommitmentsFromDeliveryAction(draft.deliveryId);
+      state.activeSection = "promises";
+      spoken = t("spoken_delivery_commitments_added", {
+        count: formatNumber(created.length),
+        supplier: draft.supplierName,
+      });
+    }
+
+    state.businessDraft = null;
+    if (state.activeReviewQueueId && state.authShop?.id) {
+      await completeQueuedConfirmation(state.authShop.id, state.activeReviewQueueId);
+      state.activeReviewQueueId = null;
+      await refreshLocalSyncView();
+    }
+    state.phase = STATES.SAVED;
+    state.expecting = "command";
+    state.statusMessage = spoken;
+    state.answer = { kind: "business_saved", spoken };
+    await refreshLedgerData();
+    notify();
+    speakAndContinueSession(spoken, "command", {
+      onAfterSpeech: () => {
+        if (state.phase === STATES.SAVED) {
+          state.phase = STATES.IDLE;
+        }
+      },
+    });
+  } catch (err) {
+    if (isOfflineNetworkErr(err) && state.authShop?.id && draft.kind !== "DELIVERY_PROMISE_OFFER") {
+      let opType = "";
+      let opMod = "promises";
+      let opPayload = null;
+      let opSummary = "";
+      const cid = draft.clientRequestId || generateClientRequestId();
+      if (draft.kind === "ADD_PROMISE") {
+        opType = "create_promise";
+        opMod = "promises";
+        opSummary = `${draft.party_name} · ${draft.description || ""}`;
+        opPayload = {
+          party_name: draft.party_name.trim(),
+          party_kind: draft.party_kind || "supplier",
+          commitment_type: draft.commitment_type || "product_delivery",
+          description: (draft.description || draft.original_transcript || t("parchi_confirm_promise")).trim(),
+          item_name: draft.item_name ? draft.item_name.trim() : null,
+          quantity: draft.quantity !== "" && draft.quantity != null ? Number(draft.quantity) : null,
+          unit: draft.unit ? draft.unit.trim() : null,
+          amount: draft.amount !== "" && draft.amount != null ? parseInt(draft.amount, 10) : null,
+          due_date: draft.due_date || null,
+          due_condition: draft.due_condition || null,
+          original_transcript: draft.original_transcript || null,
+          source: draft.source || state.lastInputSource || "voice",
+          voice_attribution: draft.voice_attribution || state.lastVoiceAttribution || "voice_id_unavailable",
+        };
+      } else if (draft.kind === "UPDATE_PROMISE") {
+        const matched = (draft.matches || []).find((m) => Number(m.id) === Number(draft.selectedId));
+        opType = "fulfil_promise";
+        opMod = "promises";
+        opSummary = matched ? `${matched.party_name} · ${matched.description}` : `#${draft.selectedId}`;
+        opPayload = {
+          commitment_id: draft.selectedId,
+          body: {
+            fulfilled_quantity_delta:
+              draft.fulfilled_quantity_delta !== "" && draft.fulfilled_quantity_delta != null
+                ? Number(draft.fulfilled_quantity_delta)
+                : null,
+            mark_fulfilled: Boolean(draft.mark_fulfilled),
+            transcript: draft.transcript || null,
+            expected_updated_at: matched?.updated_at || null,
+            source: draft.source || state.lastInputSource || "voice",
+            voice_attribution: draft.voice_attribution || state.lastVoiceAttribution || "voice_id_unavailable",
+          },
+        };
+      } else if (draft.kind === "ADD_LOST_SALE") {
+        opType = "create_lost_sale";
+        opMod = "lost_sales";
+        opSummary = `${draft.product_name} (${draft.customer_count || 1})`;
+        opPayload = {
+          product_name: draft.product_name.trim(),
+          customer_count:
+            draft.customer_count !== "" && draft.customer_count != null
+              ? parseInt(draft.customer_count, 10)
+              : null,
+          requested_quantity:
+            draft.requested_quantity !== "" && draft.requested_quantity != null
+              ? Number(draft.requested_quantity)
+              : null,
+          unit: draft.unit ? draft.unit.trim() : null,
+          reason: draft.reason || "out_of_stock",
+          notes: draft.notes || null,
+          original_transcript: draft.original_transcript || null,
+          source: draft.source || state.lastInputSource || "voice",
+          voice_attribution: draft.voice_attribution || state.lastVoiceAttribution || "voice_id_unavailable",
+        };
+      } else if (draft.kind === "AUDIT_DELIVERY") {
+        opType = "create_delivery";
+        opMod = "deliveries";
+        opSummary = `${draft.supplier_name} (${(draft.items || []).length})`;
+        opPayload = {
+          supplier_name: draft.supplier_name.trim(),
+          delivery_reference: draft.delivery_reference || null,
+          items: draft.items,
+          original_transcript: draft.original_transcript || null,
+          source: draft.source || state.lastInputSource || "voice",
+          voice_attribution: draft.voice_attribution || state.lastVoiceAttribution || "voice_id_unavailable",
+        };
+      }
+      if (opType) {
+        const queued = await enqueueOfflineOp({
+          operation_type: opType,
+          module: opMod,
+          payload: opPayload,
+          summary: opSummary,
+          client_request_id: cid,
+        });
+        if (queued.ok) {
+          if (state.activeReviewQueueId) {
+            await completeQueuedConfirmation(state.authShop.id, state.activeReviewQueueId);
+            state.activeReviewQueueId = null;
+            await refreshLocalSyncView();
+          }
+          state.businessDraft = null;
+          state.phase = STATES.IDLE;
+          state.expecting = "command";
+          state.voiceNoticeKey = "offline_saved_on_device";
+          state.statusMessage = t("offline_saved_on_device");
+          notify();
+          return;
+        }
+      }
+    }
+    state.phase = STATES.CONFIRMING;
+    state.errorMessage =
+      err instanceof ApiError && err.messageKey !== "server_unreachable"
+        ? t(err.messageKey)
+        : t("err_save_failed");
+    notify();
+  }
+}
+
+function handleBusinessQueryAnswer(res) {
+  state.parchi = null;
+  state.pending = null;
+  state.businessDraft = null;
+  state.chooseContext = null;
+  state.phase = STATES.ANSWERING;
+  state.expecting = "command";
+
+  let spoken = "";
+  const data = res.result || {};
+
+  if (res.intent === "QUERY_PROMISES") {
+    const items = data.commitments || [];
+    const party = data.party_name;
+    if (items.length === 0) {
+      spoken = party
+        ? t("spoken_query_promises_none_party", { party })
+        : t("spoken_query_promises_none");
+    } else {
+      const top = items.slice(0, 3).map((c) => `${c.party_name}: ${c.description}`).join(". ");
+      spoken = party
+        ? t("spoken_query_promises_found_party", {
+            party,
+            count: formatNumber(items.length),
+            items: top,
+          })
+        : t("spoken_query_promises_found", {
+            count: formatNumber(items.length),
+            items: top,
+          });
+    }
+    state.activeSection = "promises";
+  } else if (res.intent === "QUERY_LOST_SALES") {
+    const prods = data.products || [];
+    if (prods.length === 0) {
+      spoken = t("spoken_query_lost_sales_none");
+    } else {
+      const top = prods
+        .slice(0, 3)
+        .map((p) => `${p.product_name} (${t("count_customers", { count: formatNumber(p.customers) })})`)
+        .join(", ");
+      spoken = t("spoken_query_lost_sales_found", { items: top });
+    }
+    state.activeSection = "lost_sales";
+  } else if (res.intent === "QUERY_DELIVERIES") {
+    const dels = data.deliveries || [];
+    if (dels.length === 0) {
+      spoken = t("spoken_query_deliveries_none");
+    } else {
+      const last = dels[0];
+      const issues = (last.items || []).filter(
+        (i) => i.missing_quantity > 0 || i.damaged_quantity > 0
+      );
+      if (issues.length === 0) {
+        spoken = t("spoken_query_deliveries_ok", {
+          supplier: last.supplier_name,
+          date: formatIsoDate(last.delivery_date),
+        });
+      } else {
+        const desc = issues
+          .map((i) => {
+            const parts = [];
+            if (i.missing_quantity > 0) {
+              parts.push(t("count_missing", { count: formatNumber(i.missing_quantity) }));
+            }
+            if (i.damaged_quantity > 0) {
+              parts.push(t("count_damaged", { count: formatNumber(i.damaged_quantity) }));
+            }
+            return `${i.product_name}: ${parts.join(", ")}`;
+          })
+          .join("; ");
+        spoken = t("spoken_query_deliveries_issues", {
+          supplier: last.supplier_name,
+          issues: desc,
+        });
+      }
+    }
+    state.activeSection = "deliveries";
+  } else if (res.intent === "QUERY_ATTENTION") {
+    const att = data.attention || [];
+    if (att.length === 0) {
+      spoken = t("spoken_query_attention_none");
+    } else {
+      const top = att.slice(0, 3).map((a) => `${a.title} (${a.subtitle})`).join(". ");
+      spoken = t("spoken_query_attention_found", { items: top });
+    }
+    state.activeSection = "overview";
+  }
+
+  state.answer = { kind: res.intent, spoken, data };
+  state.statusMessage = spoken;
+  notify();
+  openAttentionWindow({ startCountdown: true });
+  speakAndContinueSession(spoken, "command");
+}
+
+function clearAuthAndBusinessState(authErrorKey = "") {
+  stopListening("auth-reset");
+  cancelSpeech("auth-reset");
+  state.authUser = null;
+  state.authShop = null;
+  state.securitySummary = null;
+  state.staffAccounts = [];
+  state.pendingApprovals = [];
+  state.auditEvents = [];
+  state.auditVerification = null;
+  state.securityNotifications = [];
+  state.stepUpPrompt = null;
+  state.authErrorKey = authErrorKey;
+  state.authError = authErrorKey ? t(authErrorKey) : "";
+  state.authSubmitting = false;
+  state.customers = [];
+  state.totalBaaki = 0;
+  state.todaySummary = { credit_total: 0, payment_total: 0, entries: 0 };
+  state.activeCustomerId = null;
+  state.activeCustomerLedger = null;
+  state.overviewData = null;
+  state.promisesData = { commitments: [], counts: {}, party_groups: [] };
+  state.activePromiseDetail = null;
+  state.lostSalesData = {
+    total_events: 0,
+    total_customers: 0,
+    products: [],
+    insights: [],
+    events: [],
+  };
+  state.deliveriesData = { deliveries: [], total: 0, discrepancy_count: 0 };
+  state.activeDeliveryDetail = null;
+  state.businessDraft = null;
+  state.parchi = null;
+  state.pending = null;
+  state.answer = null;
+  state.phase = STATES.IDLE;
+  state.expecting = "command";
+  notify();
+}
+
+export function setAuthMode(mode) {
+  if (mode !== "login" && mode !== "register") return;
+  state.authMode = mode;
+  state.authErrorKey = "";
+  state.authError = "";
+  notify();
+}
+
+export async function initAuth() {
+  state.storageEstimate = await initOfflineStorage();
+  try {
+    const me = await fetchMe();
+    state.authUser = me?.user || null;
+    state.authShop = me?.shop || null;
+    state.securitySummary = me?.security || null;
+    state.offlineSessionMode = false;
+    state.authErrorKey = "";
+    state.authError = "";
+    state.authReady = true;
+    if (state.authUser && state.authShop) {
+      await saveLocalAccountContext(state.authUser, state.authShop, state.securitySummary);
+      await purgeExpiredAudio(state.authShop.id);
+      await refreshLocalSyncView();
+      triggerSyncNow({ reason: "startup" });
+    }
+    notify();
+    return Boolean(state.authUser);
+  } catch (err) {
+    if (isOfflineNetworkErr(err)) {
+      const cachedCtx = await loadLocalAccountContext();
+      if (cachedCtx?.user && cachedCtx?.shop) {
+        state.authUser = cachedCtx.user;
+        state.authShop = cachedCtx.shop;
+        state.securitySummary = cachedCtx.security || null;
+        state.offlineSessionMode = true;
+        state.authErrorKey = "";
+        state.authError = "";
+        state.authReady = true;
+        const lockStatus = await getLocalLockStatus(cachedCtx.shop.id);
+        state.localLockEnabled = lockStatus.enabled;
+        state.localLocked = lockStatus.enabled && !lockStatus.unlocked;
+        if (!state.localLocked) {
+          const cached = await loadAllReferenceSlices(cachedCtx.shop.id).catch(() => null);
+          applyCachedReferenceSlices(cached);
+        }
+        await refreshLocalSyncView();
+        notify();
+        return true;
+      }
+    }
+    state.authUser = null;
+    state.authShop = null;
+    state.securitySummary = null;
+    state.offlineSessionMode = false;
+    state.authReady = true;
+    notify();
+    return false;
+  }
+}
+
+export async function loginShopUser({ username, password }) {
+  state.authSubmitting = true;
+  state.authErrorKey = "";
+  state.authError = "";
+  notify();
+  try {
+    const res = await loginUser({ username, password });
+    state.authUser = res.user;
+    state.authShop = res.shop;
+    state.offlineSessionMode = false;
+    state.authReady = true;
+    state.authSubmitting = false;
+    await saveLocalAccountContext(res.user, res.shop, res.security || null);
+    await refreshLocalSyncView();
+    notify();
+    await refreshLedgerData();
+    triggerSyncNow({ reason: "login" });
+    return true;
+  } catch (err) {
+    state.authSubmitting = false;
+    const key =
+      err instanceof ApiError && err.messageKey !== "server_unreachable"
+        ? err.messageKey
+        : "auth_invalid_credentials";
+    state.authErrorKey = key;
+    state.authError = t(key);
+    notify();
+    return false;
+  }
+}
+
+export async function registerShopUser({ shop_name, username, password }) {
+  state.authSubmitting = true;
+  state.authErrorKey = "";
+  state.authError = "";
+  notify();
+  try {
+    const res = await registerUser({ shop_name, username, password });
+    state.authUser = res.user;
+    state.authShop = res.shop;
+    state.offlineSessionMode = false;
+    state.authReady = true;
+    state.authSubmitting = false;
+    await saveLocalAccountContext(res.user, res.shop, null);
+    await refreshLocalSyncView();
+    notify();
+    await refreshLedgerData();
+    return true;
+  } catch (err) {
+    state.authSubmitting = false;
+    const key =
+      err instanceof ApiError && err.messageKey !== "server_unreachable"
+        ? err.messageKey
+        : "auth_register_failed";
+    state.authErrorKey = key;
+    state.authError = t(key);
+    notify();
+    return false;
+  }
+}
+
+export async function logoutShopUser() {
+  const pendingCount = (state.syncQueue || []).filter((q) => q.status !== "synced").length;
+  if (pendingCount > 0) {
+    state.pendingLogoutSyncCount = pendingCount;
+    state.showLogoutConfirm = true;
+    notify();
+    return;
+  }
+  await confirmLogoutAction({ clearLocalData: false });
+}
+
+export function cancelLogoutAction() {
+  state.showLogoutConfirm = false;
+  state.pendingLogoutSyncCount = 0;
+  notify();
+}
+
+export async function confirmLogoutAction({ clearLocalData = false } = {}) {
+  const shopId = state.authShop?.id;
+  state.showLogoutConfirm = false;
+  state.pendingLogoutSyncCount = 0;
+  clearSyncBackoffTimer();
+  try {
+    await logoutUser();
+  } catch {
+    // Clear active session state regardless of network result
+  }
+  if (clearLocalData && shopId != null) {
+    await wipeShopLocalData(shopId);
+  }
+  clearAllUnlockedShopKeys();
+  state.syncQueue = [];
+  state.offlineAudioItems = [];
+  state.localLocked = false;
+  state.showSyncDrawer = false;
+  state.offlineSessionMode = false;
+  clearAuthAndBusinessState("");
+}
+
+export function toggleSyncDrawer(open) {
+  state.showSyncDrawer = typeof open === "boolean" ? open : !state.showSyncDrawer;
+  notify();
+  if (state.showSyncDrawer) {
+    refreshLocalSyncView();
+  }
+}
+
+export async function triggerSyncNow({ manual = false, reason = "manual" } = {}) {
+  const shopId = state.authShop?.id;
+  if (!shopId || state.localLocked) return null;
+  if (!state.isOnline && !manual) return null;
+
+  state.syncInProgress = true;
+  notify();
+  try {
+    if (state.offlineSessionMode || !hasCsrfToken()) {
+      try {
+        const me = await fetchMe();
+        if (me?.user && me?.shop) {
+          state.authUser = me.user;
+          state.authShop = me.shop;
+          state.securitySummary = me.security || state.securitySummary;
+          state.offlineSessionMode = false;
+          await saveLocalAccountContext(me.user, me.shop, state.securitySummary);
+        } else {
+          state.errorMessage = t("auth_session_expired");
+          notify();
+          return null;
+        }
+      } catch (meErr) {
+        if (meErr instanceof ApiError && meErr.status === 401) {
+          state.errorMessage = t("auth_session_expired");
+          notify();
+        }
+        return null;
+      }
+    }
+
+    const summary = await runSyncCycle({
+      shopId,
+      manual,
+      reason,
+      dataSaverMode: state.dataSaverMode,
+      isOnline: state.isOnline,
+      onProgress: () => {
+        refreshLocalSyncView();
+      },
+      onAuthExpired: () => {
+        state.errorMessage = t("auth_session_expired");
+        notify();
+      },
+    });
+    await refreshLocalSyncView();
+    if (summary?.syncedCount > 0) {
+      state.lastSyncedAt = new Date().toISOString();
+      await refreshLedgerData();
+    }
+    return summary;
+  } finally {
+    state.syncInProgress = false;
+    notify();
+  }
+}
+
+export async function retryQueueItemAction(clientRequestId) {
+  const shopId = state.authShop?.id;
+  if (!shopId || !clientRequestId) return;
+  await updateSyncItem(shopId, clientRequestId, {
+    status: "waiting_for_connection",
+    next_retry_at: 0,
+    last_error: "",
+  });
+  await refreshLocalSyncView();
+  await triggerSyncNow({ manual: true, reason: "retry_item" });
+}
+
+export async function discardQueueItemAction(clientRequestId) {
+  const shopId = state.authShop?.id;
+  if (!shopId || !clientRequestId) return;
+  await deleteSyncItem(shopId, clientRequestId);
+  await refreshLocalSyncView();
+}
+
+export async function reviewQueuedItemAction(clientRequestId) {
+  const item = (state.syncQueue || []).find((q) => q.client_request_id === clientRequestId);
+  if (!item || !item.interpret_result) return;
+  state.activeReviewQueueId = clientRequestId;
+  state.showSyncDrawer = false;
+  state.mobileTab = "bolo";
+  const res = item.interpret_result;
+  state.finalText = item.transcript || res.normalized_text || "";
+  if (res.intent === "ADD_PROMISE" || res.intent === "UPDATE_PROMISE" || res.intent === "ADD_LOST_SALE" || res.intent === "AUDIT_DELIVERY") {
+    enterBusinessDraft(res);
+  } else if (res.intent === "ADD_CREDIT" || res.intent === "ADD_PAYMENT") {
+    const parchi = buildEntryParchi({
+      name: res.slots?.name,
+      amount: res.slots?.amount,
+      type: res.slots?.type,
+      customer: res.customer,
+      spokenText: item.transcript || res.normalized_text,
+      confidence: res.confidence || 0.9,
+      clientRequestId,
+    });
+    enterConfirmingWithParchi(parchi);
+  } else {
+    await processTranscript(item.transcript || "", [], { fromTyped: true });
+    await completeQueuedConfirmation(state.authShop?.id, clientRequestId);
+    state.activeReviewQueueId = null;
+    await refreshLocalSyncView();
+  }
+}
+
+export async function resolveConflictKeepServerAction(clientRequestId) {
+  const shopId = state.authShop?.id;
+  if (!shopId || !clientRequestId) return;
+  await deleteSyncItem(shopId, clientRequestId);
+  await refreshLedgerData({ forceAll: true });
+  await refreshLocalSyncView();
+}
+
+export async function resolveConflictApplyLocalAction(clientRequestId) {
+  const shopId = state.authShop?.id;
+  const item = (state.syncQueue || []).find((q) => q.client_request_id === clientRequestId);
+  if (!shopId || !item) return;
+
+  let nextPayload = { ...(item.payload || {}) };
+  if (item.operation_type === "create_entry") {
+    nextPayload.force_resolve_conflict = true;
+  } else if (item.operation_type === "fulfil_promise") {
+    nextPayload = {
+      ...nextPayload,
+      body: {
+        ...(nextPayload.body || {}),
+        force_resolve_conflict: true,
+      },
+    };
+  }
+  await updateSyncItem(shopId, clientRequestId, {
+    payload: nextPayload,
+    status: "waiting_for_connection",
+    next_retry_at: 0,
+    last_error: "",
+    last_error_code: "",
+    conflict_data: null,
+  });
+  await refreshLocalSyncView();
+  await triggerSyncNow({ manual: true, reason: "conflict_resolve" });
+}
+
+export function toggleDataSaverMode() {
+  state.dataSaverMode = !state.dataSaverMode;
+  writeSavedDataSaver(state.dataSaverMode);
+  notify();
+}
+
+export function toggleAutoSpeakReplies() {
+  state.autoSpeakReplies = !state.autoSpeakReplies;
+  writeSavedAutoSpeak(state.autoSpeakReplies);
+  notify();
+}
+
+export async function setLocalPinAction(pin) {
+  const shopId = state.authShop?.id;
+  if (!shopId) return { ok: false };
+  state.localLockError = "";
+  const res = await configureLocalLockPin(shopId, pin);
+  if (!res.ok) {
+    state.localLockError = t(res.code === "invalid_pin" ? "err_invalid_pin" : "err_local_save_failed");
+    notify();
+    return res;
+  }
+  await refreshLocalSyncView();
+  return res;
+}
+
+export async function unlockLocalPinAction(pin) {
+  const shopId = state.authShop?.id;
+  if (!shopId) return { ok: false };
+  state.localLockError = "";
+  const res = await verifyLocalLockPin(shopId, pin);
+  if (!res.ok) {
+    state.localLockError = t("err_invalid_pin");
+    notify();
+    return res;
+  }
+  state.localLocked = false;
+  const cached = await loadAllReferenceSlices(shopId).catch(() => null);
+  applyCachedReferenceSlices(cached);
+  await refreshLocalSyncView();
+  return { ok: true };
+}
+
+export function lockLocalNowAction() {
+  clearAllUnlockedShopKeys();
+  state.localLocked = state.localLockEnabled;
+  state.showSyncDrawer = false;
+  notify();
+}
+
+export async function removeLocalPinAction() {
+  const shopId = state.authShop?.id;
+  if (!shopId) return;
+  await removeLocalLockPin(shopId);
+  await refreshLocalSyncView();
+}
+
+export async function addVocabularyTermAction({ term, category = "product" }) {
+  const clean = String(term || "").trim();
+  if (!clean) return false;
+  const payload = { term: clean, category, language: state.language };
+  if (!state.isOnline && state.authShop?.id) {
+    await enqueueOfflineOp({
+      operation_type: "add_vocabulary",
+      module: "voice",
+      payload,
+      summary: `${clean} (${category})`,
+    });
+    state.shopVocabulary = [
+      { id: `local-${Date.now()}`, ...payload, pending: true },
+      ...(state.shopVocabulary || []),
+    ];
+    notify();
+    return true;
+  }
+  try {
+    await addShopVocabularyTerm(payload);
+    await refreshLedgerData();
+    return true;
+  } catch (err) {
+    if (isOfflineNetworkErr(err) && state.authShop?.id) {
+      await enqueueOfflineOp({
+        operation_type: "add_vocabulary",
+        module: "voice",
+        payload,
+        summary: `${clean} (${category})`,
+      });
+      return true;
+    }
+    return false;
+  }
+}
+
+export async function deleteVocabularyTermAction(termId) {
+  try {
+    await deleteShopVocabularyTerm(termId);
+    await refreshLedgerData();
+  } catch (err) {
+    console.error("Failed to delete vocabulary term:", err);
+  }
+}
+
+export async function triggerPwaInstallAction() {
+  return promptPwaInstall();
+}
+
+export function triggerSwUpdateAction() {
+  applySwUpdate();
+}
+
 export function initStore() {
+  onUnauthorized(() => {
+    clearAllUnlockedShopKeys();
+    clearAuthAndBusinessState("auth_session_expired");
+  });
   state.language = getLanguage();
   state.recognizerLanguage = state.language;
   mruLanguages = readSavedMruLanguages(state.language);
@@ -2845,15 +5640,57 @@ export function initStore() {
   state.shopMode = readSavedShopMode();
   state.autoLanguage = readSavedAutoLanguage();
   state.quickSave = readSavedQuickSave();
+  state.offlineOnlyVoice = readSavedOfflineOnly();
+  state.dataSaverMode = readSavedDataSaver();
+  writeSavedDataSaver(state.dataSaverMode);
+  state.autoSpeakReplies = readSavedAutoSpeak();
+  state.isOnline =
+    typeof navigator !== "undefined" ? navigator.onLine !== false : true;
   state.statusMessage = t("seal_idle");
   if (!state.speechSupported) {
     state.errorMessage = t("no_chrome");
     state.showTypedBox = true;
   }
 
+  state.offlineCapabilities = getOnDeviceCapabilities();
+  updateRecognitionStatusBanner();
+
+  configurePwaCallbacks({
+    onInstallReady: (ready) => {
+      state.pwaInstallPromptReady = Boolean(ready);
+      notify();
+    },
+    onUpdateReady: (ready) => {
+      state.swUpdateAvailable = Boolean(ready);
+      notify();
+    },
+    onBackgroundSyncMessage: (reason) => {
+      triggerSyncNow({ manual: false, reason });
+    },
+  });
+  initPwa();
+
+  window.addEventListener("online", () => {
+    state.isOnline = true;
+    updateRecognitionStatusBanner();
+    notify();
+    triggerSyncNow({ manual: false, reason: "online_event" });
+  });
+  window.addEventListener("offline", () => {
+    state.isOnline = false;
+    updateRecognitionStatusBanner();
+    notify();
+    refreshOfflineCapabilities();
+  });
+  if (state.offlineOnlyVoice || !state.isOnline) {
+    refreshOfflineCapabilities();
+  }
+
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && !state.session.active) {
       stopAudioMonitor();
+    } else if (!document.hidden && state.isOnline && state.authShop?.id) {
+      triggerSyncNow({ manual: false, reason: "foreground" });
     }
   });
 
@@ -2863,6 +5700,9 @@ export function initStore() {
     state.probingNotice = "";
     state.exampleHintText = "";
     state.voiceNoticeKey = null;
+    if (state.authErrorKey) {
+      state.authError = t(state.authErrorKey);
+    }
     if (state.pending) {
       state.pending.promptText = promptForMissingSlot(state.pending.missing);
       if (state.pending.retryHint) {
@@ -2877,6 +5717,14 @@ export function initStore() {
       state.errorMessage = t("no_chrome");
     } else {
       state.errorMessage = "";
+    }
+    updateRecognitionStatusBanner();
+    if (
+      (state.offlineOnlyVoice || !state.isOnline || state.showSettings) &&
+      state.offlineCapabilities.supportsOnDevice &&
+      state.offlineLangStatus[newLang] === "checking"
+    ) {
+      refreshOfflineCapabilities();
     }
     notify();
   });

@@ -3,6 +3,7 @@
 import mimetypes
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi.staticfiles import StaticFiles
@@ -18,21 +19,27 @@ os.environ.setdefault("DB_PATH", "/tmp/khata.db")
 
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
-from app.config import get_db_path
+from app.config import get_db_path, is_production
 from app.db import get_db, init_db
 from app.main import app
 from app.services.seed import seed_demo_data
 
 
 def _bootstrap_serverless_db() -> None:
-    """Initialize SQLite schema in /tmp and seed sample khata on cold start."""
+    """Initialize SQLite schema in /tmp; seed demo data ONLY outside production."""
     db_path = get_db_path()
     init_db(db_path)
-    seed_flag = os.getenv("VERCEL_SEED_ON_COLD_START", "true").strip().lower()
-    if seed_flag in {"1", "true", "yes", "on"}:
+    seed_flag = os.getenv("VERCEL_SEED_ON_COLD_START", "false").strip().lower()
+    if not is_production() and seed_flag in {"1", "true", "yes", "on"}:
+        now_str = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         with get_db(db_path) as conn:
-            seed_demo_data(conn, reset=False)
+            conn.execute(
+                "INSERT OR IGNORE INTO shops (id, name, created_at) VALUES (1, 'Demo Kirana', ?)",
+                (now_str,),
+            )
+            seed_demo_data(conn, shop_id=1, reset=False)
 
 
 _bootstrap_serverless_db()

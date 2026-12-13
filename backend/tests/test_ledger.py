@@ -22,6 +22,10 @@ def temp_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     db_file = str(tmp_path / "test_khata.db")
     monkeypatch.setenv("DB_PATH", db_file)
     init_db(db_file)
+    with get_db(db_file) as conn:
+        conn.execute(
+            "INSERT INTO shops (id, name, created_at) VALUES (1, 'Test Shop', '2026-01-01T00:00:00Z')"
+        )
     return db_file
 
 
@@ -29,6 +33,7 @@ def test_idempotent_insert_and_running_balance(temp_db: str) -> None:
     with get_db(temp_db) as conn:
         e1, cust1, created1 = create_entry(
             conn,
+            shop_id=1,
             customer_id=None,
             customer_name="Ramesh",
             entry_type="credit",
@@ -44,6 +49,7 @@ def test_idempotent_insert_and_running_balance(temp_db: str) -> None:
         # Repeat with the exact same client_request_id -> does not insert again
         e1_dup, cust1_dup, created_dup = create_entry(
             conn,
+            shop_id=1,
             customer_id=cust1["id"],
             customer_name="Ramesh",
             entry_type="credit",
@@ -60,6 +66,7 @@ def test_idempotent_insert_and_running_balance(temp_db: str) -> None:
         # Add a payment entry with a new script alias ("रमेश")
         _, cust2, created2 = create_entry(
             conn,
+            shop_id=1,
             customer_id=cust1["id"],
             customer_name="रमेश",
             entry_type="payment",
@@ -73,13 +80,13 @@ def test_idempotent_insert_and_running_balance(temp_db: str) -> None:
         assert cust2["balance"] == 300
 
         # Check running balance in customer ledger detail
-        ledger = get_customer_ledger(conn, cust1["id"])
+        ledger = get_customer_ledger(conn, cust1["id"], shop_id=1)
         assert ledger is not None
         assert ledger["balance"] == 300
         assert [row["running_balance"] for row in ledger["entries"]] == [500, 300]
 
         # Confirm the Devanagari alias was recorded
-        match = match_spoken_customer(conn, "रमेश")
+        match = match_spoken_customer(conn, "रमेश", shop_id=1)
         assert match.status == "existing"
         assert match.customer_id == cust1["id"]
 
@@ -91,6 +98,7 @@ def test_new_customer_entry_reuses_existing_phonetic_key(temp_db: str) -> None:
     with get_db(temp_db) as conn:
         _, cust1, _ = create_entry(
             conn,
+            shop_id=1,
             customer_id=None,
             customer_name="Ramesh",
             entry_type="credit",
@@ -102,6 +110,7 @@ def test_new_customer_entry_reuses_existing_phonetic_key(temp_db: str) -> None:
         # Save with customer_id=None and Devanagari "रमेश" (same phonetic key RMS)
         _, cust2, _ = create_entry(
             conn,
+            shop_id=1,
             customer_id=None,
             customer_name="रमेश",
             entry_type="credit",
@@ -113,11 +122,11 @@ def test_new_customer_entry_reuses_existing_phonetic_key(temp_db: str) -> None:
         assert cust2["display_name"] == "Ramesh"
         assert cust2["balance"] == 500
 
-        listing = list_customers_with_balances(conn)
+        listing = list_customers_with_balances(conn, shop_id=1)
         assert len(listing["customers"]) == 1
 
         # Spoken query for "रमेश" still resolves to the single existing customer
-        match = match_spoken_customer(conn, "रमेश")
+        match = match_spoken_customer(conn, "रमेश", shop_id=1)
         assert match.status == "existing"
         assert match.customer_id == cust1["id"]
 
@@ -126,6 +135,7 @@ def test_void_entry_and_negative_balance(temp_db: str) -> None:
     with get_db(temp_db) as conn:
         entry_c, cust, _ = create_entry(
             conn,
+            shop_id=1,
             customer_id=None,
             customer_name="Sunita",
             entry_type="credit",
@@ -137,6 +147,7 @@ def test_void_entry_and_negative_balance(temp_db: str) -> None:
 
         create_entry(
             conn,
+            shop_id=1,
             customer_id=cid,
             customer_name="Sunita",
             entry_type="payment",
@@ -145,15 +156,15 @@ def test_void_entry_and_negative_balance(temp_db: str) -> None:
             client_request_id="sunita-2",
         )
         # Customer paid 150 ahead -> negative balance (-150)
-        assert get_customer_balance(conn, cid) == -150
+        assert get_customer_balance(conn, cid, shop_id=1) == -150
 
         # Void the initial 200 credit -> balance becomes -350
-        void_res = void_entry(conn, entry_c["id"])
+        void_res = void_entry(conn, entry_c["id"], shop_id=1)
         assert void_res["entry"]["voided_at"] is not None
         assert void_res["customer"]["balance"] == -350
 
         # Active ledger excludes the voided row, but database still holds it
-        ledger = get_customer_ledger(conn, cid)
+        ledger = get_customer_ledger(conn, cid, shop_id=1)
         assert ledger is not None
         assert len(ledger["entries"]) == 1
         total_rows = conn.execute(
@@ -163,19 +174,13 @@ def test_void_entry_and_negative_balance(temp_db: str) -> None:
 
 
 def test_today_summary_asia_kolkata_midnight_edge(temp_db: str) -> None:
-    """Verify 'today' boundary at midnight Asia/Kolkata (UTC+05:30).
-
-    For IST date 2026-11-30:
-    - 2026-11-29T18:29:59Z is 2026-11-29 23:59:59 IST (yesterday -> excluded)
-    - 2026-11-29T18:30:01Z is 2026-11-30 00:00:01 IST (today -> included)
-    - 2026-11-30T18:29:59Z is 2026-11-30 23:59:59 IST (today -> included)
-    - 2026-11-30T18:30:00Z is 2026-12-01 00:00:00 IST (tomorrow -> excluded)
-    """
+    """Verify 'today' boundary at midnight Asia/Kolkata (UTC+05:30)."""
     ref_now = datetime(2026, 11, 30, 6, 0, 0, tzinfo=UTC)  # 11:30 AM IST on 30 Nov
 
     with get_db(temp_db) as conn:
         _, cust, _ = create_entry(
             conn,
+            shop_id=1,
             customer_id=None,
             customer_name="Karthik",
             entry_type="credit",
@@ -187,6 +192,7 @@ def test_today_summary_asia_kolkata_midnight_edge(temp_db: str) -> None:
 
         create_entry(
             conn,
+            shop_id=1,
             customer_id=cid,
             customer_name="Karthik",
             entry_type="credit",
@@ -196,6 +202,7 @@ def test_today_summary_asia_kolkata_midnight_edge(temp_db: str) -> None:
         )
         create_entry(
             conn,
+            shop_id=1,
             customer_id=cid,
             customer_name="Karthik",
             entry_type="payment",
@@ -205,6 +212,7 @@ def test_today_summary_asia_kolkata_midnight_edge(temp_db: str) -> None:
         )
         create_entry(
             conn,
+            shop_id=1,
             customer_id=cid,
             customer_name="Karthik",
             entry_type="credit",
@@ -213,7 +221,7 @@ def test_today_summary_asia_kolkata_midnight_edge(temp_db: str) -> None:
             created_at="2026-11-30T18:30:00Z",  # 00:00:00 IST on 1 Dec
         )
 
-        summary = get_today_summary(conn, now_utc=ref_now)
+        summary = get_today_summary(conn, shop_id=1, now_utc=ref_now)
         assert summary == {
             "credit_total": 400,
             "payment_total": 150,
@@ -223,16 +231,16 @@ def test_today_summary_asia_kolkata_midnight_edge(temp_db: str) -> None:
 
 def test_seed_demo_data_and_sorting(temp_db: str) -> None:
     with get_db(temp_db) as conn:
-        res1 = seed_demo_data(conn)
+        res1 = seed_demo_data(conn, shop_id=1)
         assert res1["seeded"] is True
         assert res1["customers"] == 5
 
         # Second call without reset does nothing
-        res2 = seed_demo_data(conn, reset=False)
+        res2 = seed_demo_data(conn, shop_id=1, reset=False)
         assert res2["seeded"] is False
         assert res2["customers"] == 5
 
-        listing = list_customers_with_balances(conn)
+        listing = list_customers_with_balances(conn, shop_id=1)
         balances = [c["balance"] for c in listing["customers"]]
         assert balances == sorted(balances, reverse=True)
         assert listing["total_baaki"] == sum(balances)

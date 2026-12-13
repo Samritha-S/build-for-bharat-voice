@@ -1,0 +1,313 @@
+{
+  "credit_words": [
+    "उधार",
+    "उधारी",
+    "बाकी",
+    "क्रेडिट",
+    "लिहा",
+    "टाका",
+    "उधारं",
+    "udhar",
+    "udhaar",
+    "baki",
+    "credit"
+  ],
+  "payment_words": [
+    "जमा",
+    "दिले",
+    "दिली",
+    "दिला",
+    "मिळाले",
+    "भरले",
+    "पेमेंट",
+    "पेड",
+    "jama",
+    "dile",
+    "milale",
+    "paid",
+    "payment"
+  ],
+  "balance_words": [
+    "बाकी",
+    "शिल्लक",
+    "हिशोब",
+    "बॅलन्स",
+    "किती",
+    "baki",
+    "baaki",
+    "kiti",
+    "shillak",
+    "balance"
+  ],
+  "today_words": [
+    "आज",
+    "आजचे",
+    "आजचा",
+    "आजची",
+    "aaj",
+    "aajche",
+    "today"
+  ],
+  "total_words": [
+    "एकूण",
+    "टोटल",
+    "सगळे",
+    "हिशोब",
+    "ekun",
+    "total"
+  ],
+  "undo_words": [
+    "रद्द",
+    "काढा",
+    "हटवा",
+    "अनडू",
+    "undo",
+    "cancel",
+    "kadha"
+  ],
+  "yes_words": [
+    "हो",
+    "होय",
+    "बरोबर",
+    "सेव्ह",
+    "ठेवा",
+    "ho",
+    "hoy",
+    "barobar",
+    "save",
+    "yes",
+    "ok"
+  ],
+  "no_words": [
+    "नाही",
+    "नको",
+    "रद्द",
+    "nahi",
+    "nako",
+    "no",
+    "cancel"
+  ],
+  "currency_words": [
+    "रुपये",
+    "रुपया",
+    "रु",
+    "rupaye",
+    "rupaya",
+    "rupees",
+    "rs",
+    "₹"
+  ],
+  "stop_words": [
+    "ला",
+    "ना",
+    "ने",
+    "चे",
+    "ची",
+    "चा",
+    "कडून",
+    "खात्यात",
+    "खाते",
+    "लिहा",
+    "टाका",
+    "करा",
+    "आहे",
+    "किती",
+    "रुपये",
+    "la",
+    "ne",
+    "khata",
+    "khatyat",
+    "liha",
+    "kiti",
+    "नावावर",
+    "केले",
+    "केलं"
+  ],
+  "honorifics": [
+    "भाऊ",
+    "दादा",
+    "ताई",
+    "काका",
+    "मामा",
+    "जी",
+    "सर",
+    "bhau",
+    "dada",
+    "tai",
+    "ji"
+  ],
+  "particles_giver_is_customer": [
+    "ने",
+    "दिले",
+    "दिली",
+    "भरले",
+    "मिळाले",
+    "ne",
+    "dile",
+    "paid"
+  ],
+  "particles_giver_is_shop": [
+    "ला",
+    "ना",
+    "la"
+  ],
+  "stop_words_session": [
+    "थांबा",
+    "बंद",
+    "बस",
+    "झाले",
+    "stop",
+    "thamba",
+    "bas",
+    "band"
+  ],
+  "choose_words": [
+    "निवडा",
+    "नंबर",
+    "पर्याय",
+    "choose",
+    "option",
+    "number"
+  ],
+  "ordinal_words": [
+    "पहिले",
+    "दुसरे",
+    "तिसरे",
+    "एक",
+    "दोन",
+    "तीन",
+    "ek",
+    "don",
+    "teen"
+  ],
+  "large_confirm_words": [
+    "पक्के",
+    "नक्की",
+    "कन्फर्म",
+    "pakka",
+    "nakki",
+    "confirm"
+  ],
+  "language_names": [
+    "मराठी",
+    "इंग्रजी",
+    "हिंदी",
+    "तमिळ",
+    "कन्नड",
+    "तेलुगू",
+    "मल्याळम",
+    "गुजराती",
+    "बंगाली",
+    "पंजाबी",
+    "ओडिया",
+    "marathi"
+  ],
+  "show_words": [
+    "दाखवा",
+    "उघडा",
+    "dakhva",
+    "ughada",
+    "show",
+    "open"
+  ],
+  "top_owed_words": [
+    "सर्वात",
+    "जास्त",
+    "कोणाकडे",
+    "कोणाचे",
+    "jast",
+    "konakade",
+    "most",
+    "top"
+  ],
+  "total_owed_words": [
+    "एकूण",
+    "सगळे",
+    "टोटल",
+    "ekun",
+    "total"
+  ],
+  "back_words": [
+    "मागे",
+    "परत",
+    "back",
+    "mage"
+  ],
+  "correction_words": [
+    "बदला",
+    "दुरुस्त",
+    "नाव",
+    "रक्कम",
+    "badla",
+    "change",
+    "naav"
+  ],
+  "self_pronouns": [
+    "मी",
+    "माझे",
+    "mi",
+    "majhe"
+  ],
+  "question_words": [
+    "किती",
+    "काय",
+    "kiti"
+  ],
+  "wake_words": [
+    "खाते",
+    "खाता",
+    "वही",
+    "khata",
+    "khate"
+  ],
+  "wake_greetings": [
+    "हॅलो",
+    "नमस्कार",
+    "अरे",
+    "hello",
+    "hey"
+  ],
+  "trailing_confirm_words": [
+    "हो",
+    "होय",
+    "सेव्ह",
+    "कन्फर्म",
+    "पक्के",
+    "yes",
+    "save",
+    "confirm"
+  ],
+  "ordinal_1": [
+    "एक",
+    "पहिले",
+    "ek",
+    "pahile",
+    "1",
+    "one",
+    "first"
+  ],
+  "ordinal_2": [
+    "दोन",
+    "दुसरे",
+    "don",
+    "dusre",
+    "2",
+    "two",
+    "second"
+  ],
+  "ordinal_3": [
+    "तीन",
+    "तिसरे",
+    "teen",
+    "tisre",
+    "3",
+    "three",
+    "third"
+  ],
+  "amount_required_payment_words": [
+    "आले",
+    "आली",
+    "aale",
+    "aali"
+  ]
+}

@@ -75,7 +75,15 @@
   "language_names": [
     "english", "इंग्लिश", "अंग्रेजी", "अंग्रेज़ी", "ஆங்கிலம்",
     "hindi", "हिन्दी", "हिंदी", "ஹிந்தி", "இந்தி",
-    "tamil", "தமிழ்", "तमिल"
+    "tamil", "தமிழ்", "तमिल",
+    "bengali", "bangla", "বাংলা",
+    "gujarati", "ગુજરાતી",
+    "kannada", "ಕನ್ನಡ",
+    "malayalam", "മലയാളം",
+    "marathi", "मराठी",
+    "odia", "oriya", "ଓଡ଼ିଆ",
+    "punjabi", "ਪੰਜਾਬੀ",
+    "telugu", "తెలుగు"
   ],
   "show_words": [
     "show", "शो", "open", "dikhao", "dikha", "kholo",

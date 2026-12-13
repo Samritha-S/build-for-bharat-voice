@@ -1,15 +1,14 @@
-"""Demo sample khata seeder (R11).
-
-Creates 5 customers (Ramesh, Sunita, Karthik, Abdul, Meena) with aliases in
-Latin, Devanagari, and Tamil and 2 to 4 entries each across the last 7 days.
-"""
+"""Demo sample khata seeder scoped strictly to a specific shop_id."""
 
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.services.customers import add_alias, create_customer
+from app.services.deliveries import create_delivery_audit
 from app.services.ledger import create_entry
+from app.services.lost_sales import create_missed_demand_event
+from app.services.promises import create_commitment
 
 SAMPLE_CUSTOMERS: list[dict[str, Any]] = [
     {
@@ -62,18 +61,20 @@ SAMPLE_CUSTOMERS: list[dict[str, Any]] = [
 def seed_demo_data(
     conn: sqlite3.Connection,
     *,
+    shop_id: int,
     reset: bool = False,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
-    """Populate the database with sample customers and entries.
-
-    Does nothing if customers already exist and `reset` is False.
-    """
+    """Populate `shop_id` with sample customers, entries, promises, lost sales, and deliveries."""
     existing_customers = int(
-        conn.execute("SELECT COUNT(*) AS cnt FROM customers").fetchone()["cnt"]
+        conn.execute(
+            "SELECT COUNT(*) AS cnt FROM customers WHERE shop_id = ?", (shop_id,)
+        ).fetchone()["cnt"]
     )
     existing_entries = int(
-        conn.execute("SELECT COUNT(*) AS cnt FROM entries").fetchone()["cnt"]
+        conn.execute(
+            "SELECT COUNT(*) AS cnt FROM entries WHERE shop_id = ?", (shop_id,)
+        ).fetchone()["cnt"]
     )
 
     if existing_customers > 0 and not reset:
@@ -83,22 +84,47 @@ def seed_demo_data(
             "entries": existing_entries,
         }
 
-    if reset:
-        conn.execute("DELETE FROM entries")
-        conn.execute("DELETE FROM customer_aliases")
-        conn.execute("DELETE FROM customers")
-
     base_now = now_utc or datetime.now(UTC)
+    conn.execute(
+        "INSERT OR IGNORE INTO shops (id, name, created_at) VALUES (?, ?, ?)",
+        (shop_id, f"Shop {shop_id}", base_now.strftime("%Y-%m-%dT%H:%M:%SZ")),
+    )
+
+    if reset:
+        conn.execute(
+            "DELETE FROM commitment_events WHERE commitment_id IN "
+            "(SELECT id FROM commitments WHERE shop_id = ?)",
+            (shop_id,),
+        )
+        conn.execute("DELETE FROM commitments WHERE shop_id = ?", (shop_id,))
+        conn.execute(
+            "DELETE FROM delivery_items WHERE delivery_id IN "
+            "(SELECT id FROM deliveries WHERE shop_id = ?)",
+            (shop_id,),
+        )
+        conn.execute("DELETE FROM deliveries WHERE shop_id = ?", (shop_id,))
+        conn.execute("DELETE FROM missed_demand_events WHERE shop_id = ?", (shop_id,))
+        conn.execute("DELETE FROM suppliers WHERE shop_id = ?", (shop_id,))
+        conn.execute("DELETE FROM entries WHERE shop_id = ?", (shop_id,))
+        conn.execute(
+            "DELETE FROM customer_aliases WHERE customer_id IN "
+            "(SELECT id FROM customers WHERE shop_id = ?)",
+            (shop_id,),
+        )
+        conn.execute("DELETE FROM customers WHERE shop_id = ?", (shop_id,))
+
     total_entries = 0
 
     for idx, spec in enumerate(SAMPLE_CUSTOMERS):
         created_ts = (base_now - timedelta(days=7) + timedelta(minutes=idx)).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         )
-        cust = create_customer(conn, spec["display_name"], created_at=created_ts)
+        cust = create_customer(
+            conn, spec["display_name"], shop_id=shop_id, created_at=created_ts
+        )
         cid = cust["id"]
         for alias in spec["aliases"]:
-            add_alias(conn, cid, alias)
+            add_alias(conn, cid, alias, shop_id=shop_id)
 
         for e_idx, (days_ago, etype, amount, lang, spoken) in enumerate(spec["entries"]):
             entry_ts = (
@@ -106,19 +132,133 @@ def seed_demo_data(
             ).strftime("%Y-%m-%dT%H:%M:%SZ")
             create_entry(
                 conn,
+                shop_id=shop_id,
                 customer_id=cid,
                 customer_name=None,
                 entry_type=etype,
                 amount=amount,
                 language=lang,
                 spoken_text=spoken,
-                client_request_id=f"seed-{spec['display_name'].lower()}-{e_idx}",
+                client_request_id=f"seed-{shop_id}-{spec['display_name'].lower()}-{e_idx}",
                 created_at=entry_ts,
             )
             total_entries += 1
+
+    yesterday_date = (base_now - timedelta(days=1)).strftime("%Y-%m-%d")
+    two_days_ago_ts = (base_now - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    today_date = base_now.strftime("%Y-%m-%d")
+
+    create_commitment(
+        conn,
+        shop_id=shop_id,
+        party_name="Mohan Traders",
+        party_kind="supplier",
+        commitment_type="damaged_replacement",
+        description="Replace 2 damaged oil bottles in next delivery",
+        item_name="oil bottles",
+        quantity=2,
+        unit="bottles",
+        due_condition="next delivery",
+        original_transcript="Mohan Traders promised to replace two damaged oil bottles in the next delivery",
+        client_request_id=f"seed-{shop_id}-promise-mohan-1",
+        created_at=two_days_ago_ts,
+    )
+    create_commitment(
+        conn,
+        shop_id=shop_id,
+        party_name="Sri Lakshmi Distributors",
+        party_kind="supplier",
+        commitment_type="monetary_adjustment",
+        description="Adjust ₹300 in next invoice",
+        amount=300,
+        due_condition="next invoice",
+        original_transcript="Sri Lakshmi Distributors promised to adjust 300 rupees in the next invoice",
+        client_request_id=f"seed-{shop_id}-promise-lakshmi-1",
+        created_at=two_days_ago_ts,
+    )
+    create_commitment(
+        conn,
+        shop_id=shop_id,
+        party_name="Ramesh",
+        party_kind="customer",
+        commitment_type="customer_repayment",
+        description="Repay ₹500 pending balance",
+        amount=500,
+        due_date=yesterday_date,
+        original_transcript="Ramesh promised to pay 500 rupees by yesterday",
+        client_request_id=f"seed-{shop_id}-promise-ramesh-1",
+        created_at=two_days_ago_ts,
+    )
+
+    create_missed_demand_event(
+        conn,
+        shop_id=shop_id,
+        product_name="Aavin butter",
+        customer_count=3,
+        requested_quantity=3,
+        unit="packets",
+        reason="out_of_stock",
+        original_transcript="Three customers asked for Aavin butter today, but I didn't have any",
+        client_request_id=f"seed-{shop_id}-lost-aavin-1",
+        occurred_at=(base_now - timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    )
+    create_missed_demand_event(
+        conn,
+        shop_id=shop_id,
+        product_name="Ponni rice",
+        customer_count=5,
+        requested_quantity=10,
+        unit="kg",
+        reason="not_stocked",
+        original_transcript="Five customers asked for Ponni rice this week, we don't stock it",
+        client_request_id=f"seed-{shop_id}-lost-ponni-1",
+        occurred_at=(base_now - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    )
+    create_missed_demand_event(
+        conn,
+        shop_id=shop_id,
+        product_name="Brown bread",
+        customer_count=2,
+        requested_quantity=2,
+        unit="loaves",
+        reason="out_of_stock",
+        original_transcript="Two customers asked for brown bread",
+        client_request_id=f"seed-{shop_id}-lost-bread-1",
+        occurred_at=(base_now - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    )
+
+    create_delivery_audit(
+        conn,
+        shop_id=shop_id,
+        supplier_name="Mohan Traders",
+        delivery_reference="INV-408",
+        delivery_date=today_date,
+        items=[
+            {
+                "product_name": "Oil cartons",
+                "expected_quantity": 10,
+                "received_quantity": 8,
+                "damaged_quantity": 0,
+                "unit": "cartons",
+            },
+            {
+                "product_name": "Sugar bags",
+                "expected_quantity": 5,
+                "received_quantity": 5,
+                "damaged_quantity": 1,
+                "unit": "bags",
+            },
+        ],
+        original_transcript="Ten oil cartons were billed, only eight arrived. Five sugar bags arrived, one is damaged.",
+        client_request_id=f"seed-{shop_id}-delivery-mohan-1",
+        created_at=base_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    )
 
     return {
         "seeded": True,
         "customers": len(SAMPLE_CUSTOMERS),
         "entries": total_entries,
+        "promises": 3,
+        "lost_sales": 3,
+        "deliveries": 1,
     }

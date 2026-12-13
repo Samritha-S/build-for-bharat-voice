@@ -1,0 +1,43 @@
+{
+  "credit_words": [
+    "ઉધાર", "ઉધારી", "બાકી", "લખો", "લખી", "નાખો", "ક્રેડિટ", "udhar", "udhaar", "baki", "credit"
+  ],
+  "payment_words": [
+    "જમા", "આપ્યા", "આપ્યું", "આપી", "ચૂકવ્યા", "પેમેન્ટ", "મળ્યા", "jama", "aapya", "chukavya", "paid", "payment"
+  ],
+  "balance_words": [
+    "બાકી", "હિસાબ", "બેલેન્સ", "કેટલા", "કેટલું", "baki", "baaki", "ketla", "hisab", "balance"
+  ],
+  "today_words": ["આજ", "આજના", "આજે", "aaj", "aaje", "today"],
+  "total_words": ["કુલ", "ટોટલ", "બધું", "હિસાબ", "kul", "total"],
+  "undo_words": ["રદ", "કાઢી", "હટાવો", "અનડુ", "undo", "cancel", "hatao"],
+  "yes_words": ["હા", "બરાબર", "સાચું", "સેવ", "રાખો", "haa", "ha", "barabar", "save", "yes", "ok"],
+  "no_words": ["ના", "નહીં", "રદ", "na", "nahi", "no", "cancel"],
+  "currency_words": ["રૂપિયા", "રૂપિયો", "રૂ", "rupia", "rupiya", "rupees", "rs", "₹"],
+  "stop_words": [
+    "ને", "ના", "ની", "નું", "થી", "પાસે", "ખાતામાં", "ખાતું", "લખો", "કરો", "છે", "કેટલા", "રૂપિયા",
+    "ne", "na", "ni", "thi", "khata", "khatama", "lakho", "ketla"
+  ],
+  "honorifics": ["ભાઈ", "બહેન", "જી", "કાકા", "મામા", "bhai", "ben", "ji"],
+  "particles_giver_is_customer": ["આપ્યા", "આપ્યું", "ચૂકવ્યા", "ને", "aapya", "paid"],
+  "particles_giver_is_shop": ["ને", "આપ્યા_દુકાન", "ne"],
+  "stop_words_session": ["રોકો", "બંધ", "બસ", "પૂરું", "stop", "bas", "band"],
+  "choose_words": ["પસંદ", "નંબર", "વિકલ્પ", "choose", "option", "number"],
+  "ordinal_words": ["પહેલું", "બીજું", "ત્રીજું", "એક", "બે", "ત્રણ", "ek", "be", "tran"],
+  "large_confirm_words": ["પાક્કું", "કન્ફર્મ", "નક્કી", "pakka", "confirm"],
+  "language_names": ["ગુજરાતી", "અંગ્રેજી", "હિન્દી", "તમિલ", "કન્નડ", "તેલુગુ", "મલયાલમ", "મરાઠી", "બંગાળી", "પંજાબી", "ઓડિયા", "gujarati"],
+  "show_words": ["બતાવો", "ખોલો", "જુઓ", "batavo", "kholo", "show", "open"],
+  "top_owed_words": ["સૌથી", "વધારે", "વધુ", "કોના", "sauthi", "vadhare", "most", "top"],
+  "total_owed_words": ["કુલ", "બધા", "ટોટલ", "kul", "total"],
+  "back_words": ["પાછા", "પાછળ", "back", "pachha"],
+  "correction_words": ["બદલો", "સુધારો", "નામ", "રકમ", "badlo", "change", "naam"],
+  "self_pronouns": ["હું", "મેં", "મારા", "hu", "me"],
+  "question_words": ["કેટલા", "કેટલું", "શું", "ketla", "ketlu"],
+  "wake_words": ["ખાતું", "ખાતા", "વહી", "khata", "khatu"],
+  "wake_greetings": ["હેલો", "નમસ્તે", "અરે", "hello", "hey"],
+  "trailing_confirm_words": ["હા", "સેવ", "કન્ફર્મ", "પાક્કું", "yes", "save", "confirm"],
+  "ordinal_1": ["એક", "પહેલું", "ek", "pahelu", "1", "one", "first"],
+  "ordinal_2": ["બે", "બીજું", "be", "biju", "2", "two", "second"],
+  "ordinal_3": ["ત્રણ", "ત્રીજું", "tran", "triju", "3", "three", "third"],
+  "amount_required_payment_words": ["આવ્યા", "મળ્યા", "aavya", "malya"]
+}

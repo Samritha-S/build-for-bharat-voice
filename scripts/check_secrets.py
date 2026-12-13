@@ -95,7 +95,7 @@ def scan_tracked_files(findings: list[str]) -> None:
 
 
 def scan_git_history(findings: list[str]) -> None:
-    patch = _run_git(["log", "-n", "200", "-p", "--no-color"])
+    patch = _run_git(["log", "-n", "200", "-p", "--no-color", "--no-textconv"])
     current_file = "<git-log>"
     commit_id = ""
     for line in patch.splitlines():

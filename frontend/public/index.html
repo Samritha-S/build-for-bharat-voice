@@ -2,57 +2,89 @@
 <html lang="en" data-locale="en-IN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Voice Khata</title>
-    <link rel="stylesheet" href="/css/tokens.css" />
-    <link rel="stylesheet" href="/css/base.css" />
-    <link rel="stylesheet" href="/css/cover.css" />
-    <link rel="stylesheet" href="/css/slip.css" />
-    <link rel="stylesheet" href="/css/ledger.css" />
-    <link rel="stylesheet" href="/css/motion.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>KHATA</title>
+    <meta name="theme-color" content="#4E1812" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/img/icon.svg" />
+    <link rel="apple-touch-icon" href="/img/icon-192.png" />
+    <link rel="stylesheet" href="/css/tokens.css?v=14" />
+    <link rel="stylesheet" href="/css/base.css?v=14" />
+    <link rel="stylesheet" href="/css/cover.css?v=14" />
+    <link rel="stylesheet" href="/css/slip.css?v=14" />
+    <link rel="stylesheet" href="/css/ledger.css?v=14" />
+    <link rel="stylesheet" href="/css/modules.css?v=14" />
+    <link rel="stylesheet" href="/css/motion.css?v=14" />
   </head>
   <body>
-    <div class="khata-book" id="khata-book" data-mobile-tab="bolo">
-      <!-- Top cloth spine band: wordmark left, language tabs right -->
-      <header class="spine-band">
-        <div class="brand-group">
-          <h1 class="wordmark" id="app-title">Voice Khata</h1>
-          <p class="tagline" id="app-tagline">Speak. It gets written.</p>
+    <!-- Authentication Gate (shown until authenticated via HttpOnly session cookie) -->
+    <section class="auth-gate is-hidden" id="auth-gate" aria-label="Shop sign in">
+      <div class="auth-card">
+        <div class="auth-header-row">
+          <h1 class="auth-title" id="auth-title">KHATA</h1>
+          <div class="lang-selector auth-lang-tabs" id="auth-lang-tabs" data-lang-selector></div>
+        </div>
+        <p class="auth-subtitle" id="auth-subtitle">Sign in to access your shop ledger and business memory.</p>
+
+        <div class="auth-tabs" id="auth-tabs" role="tablist" aria-label="Authentication mode">
+          <button type="button" role="tab" class="auth-tab is-active" id="auth-tab-login" data-auth-mode="login" aria-selected="true">Sign In</button>
+          <button type="button" role="tab" class="auth-tab" id="auth-tab-register" data-auth-mode="register" aria-selected="false">Create Shop</button>
         </div>
 
-        <nav class="lang-tabs" role="tablist" aria-label="Language">
-          <button
-            type="button"
-            role="tab"
-            class="lang-tab is-active"
-            data-lang="en-IN"
-            lang="en"
-            aria-selected="true"
-          >
-            English
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class="lang-tab"
-            data-lang="hi-IN"
-            lang="hi"
-            aria-selected="false"
-          >
-            हिन्दी
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class="lang-tab"
-            data-lang="ta-IN"
-            lang="ta"
-            aria-selected="false"
-          >
-            தமிழ்
-          </button>
-        </nav>
+        <p class="voice-error is-hidden" id="auth-error" role="alert"></p>
+
+        <form class="auth-form" id="auth-form" novalidate>
+          <label class="biz-field is-hidden" id="auth-shop-wrap">
+            <span class="biz-field-label" id="auth-shop-label-text">Shop Name</span>
+            <input type="text" id="auth-shop-input" class="biz-input" maxlength="80" autocomplete="organization" placeholder="e.g. Sri Lakshmi Kirana" />
+          </label>
+          <label class="biz-field">
+            <span class="biz-field-label" id="auth-user-label-text">Username</span>
+            <input type="text" id="auth-user-input" class="biz-input" maxlength="60" autocomplete="username" required placeholder="e.g. ramesh_store" />
+          </label>
+          <label class="biz-field">
+            <span class="biz-field-label" id="auth-pass-label-text">Password</span>
+            <div class="password-input-wrap">
+              <input type="password" id="auth-pass-input" class="biz-input" maxlength="128" autocomplete="current-password" required placeholder="Minimum 10 characters with a number" />
+              <button type="button" id="auth-pass-toggle" class="auth-pass-toggle" aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
+          </label>
+          <button type="submit" id="auth-submit-btn" class="biz-primary-btn auth-submit-btn">Sign In</button>
+        </form>
+      </div>
+    </section>
+
+    <div class="khata-book is-hidden" id="khata-book" data-mobile-tab="bolo">
+      <!-- Top cloth spine band: wordmark + shop name left, language tabs & sign out right -->
+      <header class="spine-band">
+        <div class="brand-group">
+          <div class="brand-title-row">
+            <h1 class="wordmark" id="app-title">KHATA</h1>
+            <span class="auth-shop-label is-hidden" id="auth-shop-label"></span>
+          </div>
+          <p class="tagline" id="app-tagline">Your shop's memory, in your language.</p>
+        </div>
+
+        <div class="spine-right-controls">
+          <div class="lang-selector" id="header-lang-selector" data-lang-selector></div>
+        <button type="button" id="security-nav-btn" class="logout-btn security-nav-btn is-hidden" data-nav-key="nav_security">
+          <span class="security-nav-label">Security</span>
+          <span id="security-alert-dot" class="security-alert-dot is-hidden">0</span>
+        </button>
+        <button type="button" id="logout-btn" class="logout-btn is-hidden">Sign out</button>
+        </div>
       </header>
+
+      <!-- Compact Connection & Sync Status Strip -->
+      <div class="conn-sync-bar" id="connection-sync-bar" data-conn="online" role="status" aria-live="polite">
+        <span class="conn-status-dot" aria-hidden="true"></span>
+        <span class="conn-status-text" id="conn-status-text">You're connected. Everything is synced.</span>
+        <button type="button" id="conn-sync-open-btn" class="conn-sync-open-btn" aria-expanded="false">
+          Sync
+        </button>
+        <span id="conn-pending-count" class="security-alert-dot is-hidden">0</span>
+      </div>
 
       <!-- Polite live region for screen reader announcements -->
       <div
@@ -153,7 +185,9 @@
                 <span class="seal-spinner" aria-hidden="true"></span>
               </button>
             </div>
+            <h2 class="voice-prompt-heading" id="voice-prompt-heading">What happened today?</h2>
             <p class="seal-label" id="seal-label">Tap and speak</p>
+            <p class="voice-mode-badge is-hidden" id="voice-mode-badge"></p>
             <p class="shop-mode-hint" id="shop-mode-hint">
               Tap the seal once to start. Then say Khata.
             </p>
@@ -167,37 +201,87 @@
               >
                 Settings
               </button>
-              <div class="mode-toggles-row is-hidden" id="settings-drawer">
-                <button
-                  type="button"
-                  id="shop-mode-btn"
-                  class="shop-mode-toggle"
-                  aria-pressed="true"
-                >
-                  Shop mode: on
-                </button>
-                <button
-                  type="button"
-                  id="auto-lang-btn"
-                  class="shop-mode-toggle"
-                  aria-pressed="true"
-                >
-                  Auto language: on
-                </button>
-                <button
-                  type="button"
-                  id="quick-save-btn"
-                  class="shop-mode-toggle"
-                  aria-pressed="true"
-                >
-                  Quick save: on
-                </button>
+              <div class="settings-drawer is-hidden" id="settings-drawer">
+                <div class="mode-toggles-row">
+                  <button
+                    type="button"
+                    id="shop-mode-btn"
+                    class="shop-mode-toggle"
+                    aria-pressed="true"
+                  >
+                    Shop mode: on
+                  </button>
+                  <button
+                    type="button"
+                    id="auto-lang-btn"
+                    class="shop-mode-toggle"
+                    aria-pressed="true"
+                  >
+                    Auto language: on
+                  </button>
+                  <button
+                    type="button"
+                    id="quick-save-btn"
+                    class="shop-mode-toggle"
+                    aria-pressed="true"
+                  >
+                    Quick save: on
+                  </button>
+                  <button
+                    type="button"
+                    id="stt-mode-btn"
+                    class="shop-mode-toggle"
+                    aria-pressed="false"
+                  >
+                    STT: transcribe
+                  </button>
+                  <button
+                    type="button"
+                    id="offline-only-btn"
+                    class="shop-mode-toggle"
+                    aria-pressed="false"
+                  >
+                    Offline-only voice: off
+                  </button>
+                  <button
+                    type="button"
+                    id="data-saver-btn"
+                    class="shop-mode-toggle"
+                    aria-pressed="false"
+                  >
+                    Data saver: off
+                  </button>
+                  <button
+                    type="button"
+                    id="auto-speak-btn"
+                    class="shop-mode-toggle"
+                    aria-pressed="true"
+                  >
+                    Spoken replies: on
+                  </button>
+                  <button
+                    type="button"
+                    id="pwa-install-btn"
+                    class="shop-mode-toggle is-hidden"
+                  >
+                    Install app
+                  </button>
+                  <button
+                    type="button"
+                    id="sw-update-btn"
+                    class="shop-mode-toggle is-hidden"
+                  >
+                    Update app
+                  </button>
+                </div>
+                <p class="offline-setup-note" id="voice-privacy-disclosure"></p>
+                <div class="offline-voice-panel" id="offline-voice-panel"></div>
               </div>
             </div>
           </div>
 
-          <!-- Ruled writing line on a paper strip under the seal -->
-          <div class="writing-strip" id="writing-strip">
+          <!-- Ruled writing line on a paper strip under the seal (collapses when empty) -->
+          <div class="writing-strip is-empty" id="writing-strip">
             <p class="writing-line" id="writing-line"></p>
           </div>
           <div class="debug-transcripts is-hidden" id="debug-transcripts"></div>
@@ -205,6 +289,7 @@
           <!-- Status / notice / error banner -->
           <p class="voice-notice is-hidden" id="voice-notice"></p>
           <p class="voice-error is-hidden" id="voice-error" role="alert"></p>
+          <div class="unsaved-draft-box is-hidden" id="unsaved-draft-box"></div>
 
           <!-- Parchi (confirmation slip) and Answer display container -->
           <div class="parchi-slot" id="parchi-slot"></div>
@@ -256,35 +341,55 @@
           <div class="stamp-box is-hidden" id="stamp-box" aria-hidden="true">
             <span class="stamp-text" id="stamp-text">Saved</span>
           </div>
-          <div id="ledger-root" class="ledger-root"></div>
+          <nav class="section-tabs" id="desktop-section-tabs" role="tablist" aria-label="Business sections">
+            <button type="button" role="tab" class="section-tab is-active" data-section="overview" data-nav-key="nav_overview" aria-selected="true">Overview</button>
+            <button type="button" role="tab" class="section-tab" data-section="khata" data-nav-key="nav_khata" aria-selected="false">Khata</button>
+            <button type="button" role="tab" class="section-tab" data-section="promises" data-nav-key="nav_promises" aria-selected="false">Promises</button>
+            <button type="button" role="tab" class="section-tab" data-section="lost_sales" data-nav-key="nav_lost_sales" aria-selected="false">Lost Sales</button>
+            <button type="button" role="tab" class="section-tab" data-section="deliveries" data-nav-key="nav_deliveries" aria-selected="false">Aaya Kya?</button>
+          </nav>
+          <div id="ledger-root" class="ledger-root is-hidden"></div>
+          <div id="module-root" class="module-root"></div>
         </section>
       </main>
 
-      <!-- Mobile bottom tab bar (Bolo | Khata) -->
-      <nav class="mobile-tabs" role="tablist" aria-label="Book section">
-        <button
-          type="button"
-          role="tab"
-          id="tab-btn-bolo"
-          class="mobile-tab is-active"
-          data-tab="bolo"
-          aria-selected="true"
-        >
-          Bolo
+      <!-- Persistent golden voice button on mobile chapter pages (outside 5-item nav) -->
+      <button type="button" id="mobile-voice-fab" class="mobile-voice-fab" data-nav-key="nav_voice" aria-label="Voice" title="Voice">
+        <svg class="fab-mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" x2="12" y1="19" y2="22" /></svg>
+        <span class="fab-label">Voice</span>
+      </button>
+
+      <!-- Mobile book-index bottom 5-chapter navigation -->
+      <nav class="mobile-book-nav" id="mobile-book-nav" role="tablist" aria-label="Ledger chapters">
+        <button type="button" role="tab" class="mobile-chapter-btn is-active" data-mobile-dest="overview" data-nav-key="nav_overview" aria-selected="true" aria-label="Overview" title="Overview">
+          <svg class="chapter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" /></svg>
+          <span class="chapter-label">Overview</span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          id="tab-btn-khata"
-          class="mobile-tab"
-          data-tab="khata"
-          aria-selected="false"
-        >
-          Khata
+        <button type="button" role="tab" class="mobile-chapter-btn" data-mobile-dest="khata" data-nav-key="nav_khata" aria-selected="false" aria-label="Khata" title="Khata">
+          <svg class="chapter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="16" y2="17" /></svg>
+          <span class="chapter-label">Khata</span>
+        </button>
+        <button type="button" role="tab" class="mobile-chapter-btn" data-mobile-dest="promises" data-nav-key="nav_promises" aria-selected="false" aria-label="Promises" title="Promises">
+          <svg class="chapter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 15" /></svg>
+          <span class="chapter-label">Promises</span>
+        </button>
+        <button type="button" role="tab" class="mobile-chapter-btn" data-mobile-dest="lost_sales" data-nav-key="nav_lost_sales" aria-selected="false" aria-label="Lost Sales" title="Lost Sales">
+          <svg class="chapter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+          <span class="chapter-label">Lost Sales</span>
+        </button>
+        <button type="button" role="tab" class="mobile-chapter-btn" data-mobile-dest="deliveries" data-nav-key="nav_deliveries" aria-selected="false" aria-label="Aaya Kya?" title="Aaya Kya?">
+          <svg class="chapter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></svg>
+          <span class="chapter-label">Aaya Kya?</span>
         </button>
       </nav>
     </div>
 
-    <script type="module" src="/js/app.js"></script>
+    <div id="stepup-backdrop" class="stepup-backdrop is-hidden"></div>
+    <div id="sync-drawer-backdrop" class="stepup-backdrop sync-drawer-backdrop is-hidden"></div>
+    <div id="local-lock-backdrop" class="stepup-backdrop is-hidden"></div>
+    <div id="logout-confirm-backdrop" class="stepup-backdrop is-hidden"></div>
+
+    <script src="/js/sw-register.js?v=14"></script>
+    <script type="module" src="/js/app.js?v=14"></script>
   </body>
 </html>

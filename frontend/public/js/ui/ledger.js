@@ -13,14 +13,20 @@
  * - Strictly uses document.createElement and textContent (no innerHTML, no inline style).
  */
 
-import { formatRupees, formatShortDate } from "../format.js";
+import { formatNumber, formatRupees, formatShortDate } from "../format.js";
 import { t } from "../i18n.js";
 import {
   STATES,
+  correctEntryAction,
+  createManualEntryAction,
   loadSampleKhata,
   openCustomerLedger,
   subscribe,
+  voidEntryWithReasonAction,
 } from "../state.js";
+
+let activeCorrectionEntry = null;
+const manualKhataDraft = { open: false, name: "", type: "credit", amount: "" };
 
 function isReducedMotion() {
   return Boolean(
@@ -50,7 +56,7 @@ function getBalanceMeta(balance) {
   };
 }
 
-function renderCustomerDetail(root, detail, writeAnim, animateTurn) {
+function renderCustomerDetail(root, detail, writeAnim, animateTurn, st) {
   const wrapper = document.createElement("div");
   wrapper.className = animateTurn ? "ledger-view-turn" : "";
 
@@ -128,6 +134,7 @@ function renderCustomerDetail(root, detail, writeAnim, animateTurn) {
 
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
+  const isOwner = Boolean(st?.securitySummary?.is_owner);
   for (const [key, colClass] of [
     ["col_date", "col-date"],
     ["col_details", "col-details"],
@@ -140,6 +147,13 @@ function renderCustomerDetail(root, detail, writeAnim, animateTurn) {
     th.className = colClass;
     th.textContent = t(key);
     headRow.appendChild(th);
+  }
+  if (isOwner) {
+    const thAct = document.createElement("th");
+    thAct.scope = "col";
+    thAct.className = "col-actions";
+    thAct.textContent = t("col_actions");
+    headRow.appendChild(thAct);
   }
   thead.appendChild(headRow);
   table.appendChild(thead);
@@ -206,6 +220,20 @@ function renderCustomerDetail(root, detail, writeAnim, animateTurn) {
     tdBaaki.appendChild(runSpan);
 
     tr.append(tdDate, tdDetails, tdUdhaar, tdJama, tdBaaki);
+    if (isOwner) {
+      const tdAct = document.createElement("td");
+      tdAct.className = "col-actions";
+      const corrBtn = document.createElement("button");
+      corrBtn.type = "button";
+      corrBtn.className = "biz-action-btn ledger-mini-btn";
+      corrBtn.textContent = t("btn_correct_entry");
+      corrBtn.addEventListener("click", () => {
+        activeCorrectionEntry = entry;
+        renderCustomerDetail(root, detail, writeAnim, false, st);
+      });
+      tdAct.appendChild(corrBtn);
+      tr.appendChild(tdAct);
+    }
     tbody.appendChild(tr);
   });
   table.appendChild(tbody);
@@ -253,6 +281,119 @@ function renderCustomerDetail(root, detail, writeAnim, animateTurn) {
 
   tableWrap.appendChild(table);
   wrapper.appendChild(tableWrap);
+
+  if (isOwner && activeCorrectionEntry && activeCorrectionEntry.customer_id === detail.id) {
+    const corrBox = document.createElement("form");
+    corrBox.className = "sec-card ledger-correction-box";
+    const cTitle = document.createElement("h3");
+    cTitle.className = "biz-subheading";
+    cTitle.textContent = t("corr_form_heading", {
+      amount: formatRupees(activeCorrectionEntry.amount),
+    });
+    const amtIn = document.createElement("input");
+    amtIn.type = "number";
+    amtIn.min = "1";
+    amtIn.max = "10000000";
+    amtIn.className = "biz-input";
+    amtIn.value = String(activeCorrectionEntry.amount);
+    amtIn.placeholder = t("corr_new_amount_ph");
+    amtIn.setAttribute("aria-label", t("corr_new_amount_ph"));
+    amtIn.required = true;
+
+    const reasonIn = document.createElement("input");
+    reasonIn.type = "text";
+    reasonIn.className = "biz-input";
+    reasonIn.minLength = 3;
+    reasonIn.placeholder = t("corr_reason_ph");
+    reasonIn.setAttribute("aria-label", t("corr_reason_ph"));
+    reasonIn.required = true;
+
+    const actRow = document.createElement("div");
+    actRow.className = "biz-inline-actions";
+
+    const saveCorrBtn = document.createElement("button");
+    saveCorrBtn.type = "submit";
+    saveCorrBtn.className = "biz-primary-btn";
+    saveCorrBtn.textContent = t("btn_save_correction");
+
+    const revBtn = document.createElement("button");
+    revBtn.type = "button";
+    revBtn.className = "biz-action-btn sec-danger-btn";
+    revBtn.textContent = t("btn_reverse_entry");
+    revBtn.addEventListener("click", async () => {
+      const targetId = activeCorrectionEntry.id;
+      const reason = reasonIn.value.trim() || t("corr_default_reversal_reason");
+      const res = await voidEntryWithReasonAction(targetId, reason);
+      if (res) activeCorrectionEntry = null;
+    });
+
+    const cancelCorrBtn = document.createElement("button");
+    cancelCorrBtn.type = "button";
+    cancelCorrBtn.className = "biz-action-btn";
+    cancelCorrBtn.textContent = t("cancel_btn");
+    cancelCorrBtn.addEventListener("click", () => {
+      activeCorrectionEntry = null;
+      renderCustomerDetail(root, detail, writeAnim, false, st);
+    });
+
+    actRow.append(saveCorrBtn, revBtn, cancelCorrBtn);
+    corrBox.append(cTitle, amtIn, reasonIn, actRow);
+    corrBox.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!reasonIn.value.trim() || !amtIn.value) return;
+      const targetId = activeCorrectionEntry.id;
+      const res = await correctEntryAction(targetId, {
+        amount: Number(amtIn.value),
+        reason: reasonIn.value.trim(),
+      });
+      if (res) activeCorrectionEntry = null;
+    });
+    wrapper.appendChild(corrBox);
+  }
+
+  const historyList = detail.history_entries || [];
+  const hasArchived = historyList.some(
+    (h) => h.voided_at || h.corrected_from_entry_id || h.approval_status === "pending_owner_approval"
+  );
+  if (hasArchived || historyList.length > 0) {
+    const histDetails = document.createElement("details");
+    histDetails.className = "biz-add-drawer ledger-history-drawer";
+    const sum = document.createElement("summary");
+    sum.className = "biz-add-summary";
+    sum.textContent = t("ledger_audit_history_toggle", {
+      count: formatNumber(historyList.length),
+    });
+    histDetails.appendChild(sum);
+    const list = document.createElement("div");
+    list.className = "biz-list";
+    historyList.forEach((h) => {
+      const row = document.createElement("div");
+      row.className = "biz-history-row";
+      const typeLbl = t(h.type === "payment" ? "jama" : "udhaar");
+      const statusTag = h.voided_at
+        ? t("entry_status_superseded")
+        : h.approval_status === "pending_owner_approval"
+          ? t("badge_pending_approval")
+          : t("entry_status_active");
+      const lineParts = [
+        `${formatShortDate(h.created_at)} · ${typeLbl} ${formatRupees(h.amount)} (${statusTag})`,
+      ];
+      if (h.correction_reason) {
+        lineParts.push(`${t("corr_reason_prefix")}: ${h.correction_reason}`);
+      }
+      if (h.approved_by_username) {
+        lineParts.push(`${t("corr_approved_by")}: ${h.approved_by_username}`);
+      }
+      const txt = document.createElement("span");
+      txt.className = "biz-history-text";
+      txt.textContent = lineParts.join(" · ");
+      row.appendChild(txt);
+      list.appendChild(row);
+    });
+    histDetails.appendChild(list);
+    wrapper.appendChild(histDetails);
+  }
+
   root.appendChild(wrapper);
 }
 
@@ -301,6 +442,91 @@ function renderCustomerList(root, st, writeAnim, animateTurn) {
 
   headerBlock.append(topBar, doubleRule);
   root.appendChild(headerBlock);
+
+  const manualDetails = document.createElement("details");
+  manualDetails.className = "biz-add-drawer";
+  if (manualKhataDraft.open) manualDetails.open = true;
+  manualDetails.addEventListener("toggle", () => {
+    manualKhataDraft.open = manualDetails.open;
+  });
+  const manualSummary = document.createElement("summary");
+  manualSummary.className = "biz-add-summary";
+  manualSummary.textContent = t("khata_record_manually");
+  const manualForm = document.createElement("form");
+  manualForm.className = "biz-inline-form";
+
+  const custDataList = document.createElement("datalist");
+  custDataList.id = "khata-cached-customers";
+  (st.customers || []).forEach((c) => {
+    const opt = document.createElement("option");
+    opt.value = c.display_name;
+    custDataList.appendChild(opt);
+  });
+
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.className = "biz-input";
+  nameInput.maxLength = 60;
+  nameInput.required = true;
+  nameInput.setAttribute("list", "khata-cached-customers");
+  nameInput.placeholder = t("khata_manual_customer_ph");
+  nameInput.value = manualKhataDraft.name;
+  nameInput.addEventListener("input", () => {
+    manualKhataDraft.name = nameInput.value;
+  });
+
+  const typeSel = document.createElement("select");
+  typeSel.className = "biz-select";
+  [
+    ["credit", t("udhaar")],
+    ["payment", t("jama")],
+  ].forEach(([val, lbl]) => {
+    const opt = document.createElement("option");
+    opt.value = val;
+    opt.textContent = lbl;
+    typeSel.appendChild(opt);
+  });
+  typeSel.value = manualKhataDraft.type;
+  typeSel.addEventListener("change", () => {
+    manualKhataDraft.type = typeSel.value;
+  });
+
+  const amtInput = document.createElement("input");
+  amtInput.type = "number";
+  amtInput.className = "biz-input";
+  amtInput.min = "1";
+  amtInput.max = "10000000";
+  amtInput.required = true;
+  amtInput.placeholder = t("khata_manual_amount_ph");
+  amtInput.value = manualKhataDraft.amount;
+  amtInput.addEventListener("input", () => {
+    manualKhataDraft.amount = amtInput.value;
+  });
+
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "submit";
+  saveBtn.className = "biz-primary-btn";
+  saveBtn.textContent = t("save");
+
+  manualForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ok = await createManualEntryAction({
+      customer_name: nameInput.value.trim(),
+      type: typeSel.value,
+      amount: amtInput.value,
+    });
+    if (ok) {
+      manualKhataDraft.name = "";
+      manualKhataDraft.amount = "";
+      manualKhataDraft.open = false;
+      nameInput.value = "";
+      amtInput.value = "";
+      manualDetails.open = false;
+    }
+  });
+  manualForm.append(custDataList, nameInput, typeSel, amtInput, saveBtn);
+  manualDetails.append(manualSummary, manualForm);
+  root.appendChild(manualDetails);
 
   if (!st.customers || st.customers.length === 0) {
     const emptyBox = document.createElement("div");
@@ -411,9 +637,9 @@ function computeLedgerSignature(st, writeId) {
   const detail = st.activeCustomerLedger;
   const detailSig =
     st.activeCustomerId !== null && detail
-      ? `${detail.id}:${detail.balance}:${(detail.entries || []).length}:${detail.entries?.at(-1)?.id ?? 0}`
+      ? `${detail.id}:${detail.balance}:${(detail.entries || []).length}:${(detail.history_entries || []).length}:${detail.entries?.at(-1)?.id ?? 0}`
       : "list";
-  return `${st.language}::${st.totalBaaki}::${custSig}::${detailSig}::${writeId || ""}`;
+  return `${st.language}::${Boolean(st.securitySummary?.is_owner)}::${st.totalBaaki}::${custSig}::${detailSig}::${writeId || ""}`;
 }
 
 export function initLedger() {
@@ -515,7 +741,8 @@ export function initLedger() {
         root,
         st.activeCustomerLedger,
         activeWrite,
-        animateTurn
+        animateTurn,
+        st
       );
     } else {
       renderCustomerList(root, st, activeWrite, animateTurn);

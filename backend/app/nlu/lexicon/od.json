@@ -1,0 +1,286 @@
+{
+  "credit_words": [
+    "ଉଧାର",
+    "ବାକି",
+    "କ୍ରେଡିଟ୍",
+    "ଲେଖ",
+    "ଲେଖନ୍ତୁ",
+    "ରଖ",
+    "udhar",
+    "udhaar",
+    "baki",
+    "credit"
+  ],
+  "payment_words": [
+    "ଜମା",
+    "ଦେଲେ",
+    "ଦେଲା",
+    "ଦେଇଛନ୍ତି",
+    "ପେମେଣ୍ଟ",
+    "ମିଳିଲା",
+    "ପାଇଲି",
+    "jama",
+    "dele",
+    "paid",
+    "payment"
+  ],
+  "balance_words": [
+    "ବାକି",
+    "ହିସାବ",
+    "ବାଲାନ୍ସ",
+    "କେତେ",
+    "baki",
+    "baaki",
+    "kete",
+    "hisab",
+    "balance"
+  ],
+  "today_words": [
+    "ଆଜି",
+    "ଆଜିର",
+    "aaji",
+    "ajira",
+    "today"
+  ],
+  "total_words": [
+    "ମୋଟ",
+    "ଟୋଟାଲ୍",
+    "ସବୁ",
+    "mota",
+    "total"
+  ],
+  "undo_words": [
+    "ବାତିଲ୍",
+    "କାଟିଦିଅ",
+    "ହଟାଅ",
+    "ଅନଡୁ",
+    "undo",
+    "cancel",
+    "hatao"
+  ],
+  "yes_words": [
+    "ହଁ",
+    "ଠିକ୍",
+    "ସେଭ୍",
+    "ରଖ",
+    "haan",
+    "thik",
+    "save",
+    "yes",
+    "ok"
+  ],
+  "no_words": [
+    "ନା",
+    "ନାହିଁ",
+    "ବାତିଲ୍",
+    "na",
+    "nahi",
+    "no",
+    "cancel"
+  ],
+  "currency_words": [
+    "ଟଙ୍କା",
+    "ଟଙ୍କାର",
+    "ଟ",
+    "tanka",
+    "tankara",
+    "rupees",
+    "rs",
+    "₹"
+  ],
+  "stop_words": [
+    "ଙ୍କୁ",
+    "କୁ",
+    "ର",
+    "ଠାରୁ",
+    "ଖାତା",
+    "ଖାତାରେ",
+    "ଲେଖ",
+    "କର",
+    "ଅଛି",
+    "କେତେ",
+    "ଟଙ୍କା",
+    "ku",
+    "nku",
+    "khata",
+    "khatare",
+    "lekha",
+    "kete"
+  ],
+  "honorifics": [
+    "ଭାଇ",
+    "ଦାଦା",
+    "ଦିଦି",
+    "ବାବୁ",
+    "ଜି",
+    "bhai",
+    "babu",
+    "ji"
+  ],
+  "particles_giver_is_customer": [
+    "ଦେଲେ",
+    "ଦେଲା",
+    "ଦେଇଛନ୍ତି",
+    "ମିଳିଲା",
+    "dele",
+    "paid"
+  ],
+  "particles_giver_is_shop": [
+    "ଙ୍କୁ",
+    "କୁ",
+    "nku",
+    "ku"
+  ],
+  "stop_words_session": [
+    "ବନ୍ଦ",
+    "ଥାଅ",
+    "ସରିଲା",
+    "stop",
+    "band",
+    "bas"
+  ],
+  "choose_words": [
+    "ବାଛନ୍ତୁ",
+    "ନମ୍ବର",
+    "ବିକଳ୍ପ",
+    "choose",
+    "option",
+    "number"
+  ],
+  "ordinal_words": [
+    "ପ୍ରଥମ",
+    "ଦ୍ୱିତୀୟ",
+    "ତୃତୀୟ",
+    "ଏକ",
+    "ଦୁଇ",
+    "ତିନି",
+    "eka",
+    "dui",
+    "tini"
+  ],
+  "large_confirm_words": [
+    "ପକ୍କା",
+    "ନିଶ୍ଚିତ",
+    "କନଫର୍ମ",
+    "pakka",
+    "confirm"
+  ],
+  "language_names": [
+    "ଓଡ଼ିଆ",
+    "ଇଂରାଜୀ",
+    "ହିନ୍ଦୀ",
+    "ତାମିଲ୍",
+    "କନ୍ନଡ଼",
+    "ତେଲୁଗୁ",
+    "ମାଲାୟାଲମ୍",
+    "ମରାଠୀ",
+    "ଗୁଜରାଟୀ",
+    "ବଙ୍ଗଳା",
+    "ପଞ୍ଜାବୀ",
+    "odia",
+    "oriya"
+  ],
+  "show_words": [
+    "ଦେଖାଅ",
+    "ଖୋଲ",
+    "ଦେଖାନ୍ତୁ",
+    "dekhao",
+    "khola",
+    "show",
+    "open"
+  ],
+  "top_owed_words": [
+    "ସବୁଠୁ",
+    "ବେଶୀ",
+    "ଅଧିକ",
+    "କାହା",
+    "beshi",
+    "kaha",
+    "most",
+    "top"
+  ],
+  "total_owed_words": [
+    "ମୋଟ",
+    "ସବୁ",
+    "ଟୋଟାଲ୍",
+    "mota",
+    "total"
+  ],
+  "back_words": [
+    "ପଛକୁ",
+    "ଫେର",
+    "back",
+    "phera"
+  ],
+  "correction_words": [
+    "ବଦଳାଅ",
+    "ନାମ",
+    "ପରିମାଣ",
+    "badlao",
+    "change",
+    "naam"
+  ],
+  "self_pronouns": [
+    "ମୁଁ",
+    "ମୋ",
+    "mu",
+    "mo"
+  ],
+  "question_words": [
+    "କେତେ",
+    "କଣ",
+    "kete"
+  ],
+  "wake_words": [
+    "ଖାତା",
+    "ଖାତାରେ",
+    "ବହି",
+    "khata"
+  ],
+  "wake_greetings": [
+    "ହାଲୋ",
+    "ନମସ୍କାର",
+    "ହେ",
+    "hello",
+    "hey"
+  ],
+  "trailing_confirm_words": [
+    "ହଁ",
+    "ସେଭ୍",
+    "କନଫର୍ମ",
+    "ପକ୍କା",
+    "yes",
+    "save",
+    "confirm"
+  ],
+  "ordinal_1": [
+    "ଏକ",
+    "ପ୍ରଥମ",
+    "eka",
+    "1",
+    "one",
+    "first"
+  ],
+  "ordinal_2": [
+    "ଦୁଇ",
+    "ଦ୍ୱିତୀୟ",
+    "dui",
+    "2",
+    "two",
+    "second"
+  ],
+  "ordinal_3": [
+    "ତିନି",
+    "ତୃତୀୟ",
+    "tini",
+    "3",
+    "three",
+    "third"
+  ],
+  "amount_required_payment_words": [
+    "ଆସିଲା",
+    "ମିଳିଲା",
+    "asila",
+    "milila"
+  ]
+}

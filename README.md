@@ -1,8 +1,8 @@
-# Voice Khata
+# KHATA
 
-A voice-first digital bahi-khata for Indian shopkeepers in English, Hindi, and Tamil.
+A voice-first digital bahi-khata for Indian shopkeepers.
 
-**Speak. It gets written.** (हिन्दी: बोलिए, लिख जाएगा। / தமிழ்: பேசுங்கள், எழுதிவிடும்.)
+**Your shop's memory, in your language.** (हिन्दी: आपकी दुकान की याददाश्त, आपकी भाषा में। / தமிழ்: உங்கள் கடையின் நினைவு, உங்கள் மொழியில்.)
 
 ## Run it in 2 commands
 
@@ -48,7 +48,7 @@ On an empty ledger, click **Load sample khata** to populate five sample customer
 
 ## How it handles a noisy shop
 
-- **Shop mode (default ON):** After the first tap on the seal, an attention window stays open for **12 seconds** after every accepted command or spoken reply (and **30 seconds** while a confirmation or clarifying question is pending). When it closes, Voice Khata listens quietly for the wake word (`"Khata"`, `"खाता"`, `"खाते"`, `"बही"`, `"कथा"`, `"काटा"`, `"கணக்கு"`, `"கதா"`, `"காதா"`, `"காட்டா"`, `"Hey Khata"`, `"Hello Khata"`).
+- **Shop mode (default ON):** After the first tap on the seal, an attention window stays open for **12 seconds** after every accepted command or spoken reply (and **30 seconds** while a confirmation or clarifying question is pending). When it closes, KHATA listens quietly for the wake word (`"Khata"`, `"खाता"`, `"खाते"`, `"बही"`, `"कथा"`, `"काटा"`, `"கணக்கு"`, `"கதா"`, `"காதா"`, `"காட்டா"`, `"Hey Khata"`, `"Hello Khata"`).
 - **Proximity loudness gate:** Calibrates ambient noise for 1.5 s and tracks a rolling 10 s noise floor, rejecting distant chatter below `+8 dB` (`2.5×` floor), clips under `400 ms`, and echoes of the app's own spoken replies.
 - **Silent unknown handling:** Unrecognised background sounds never trigger spoken error loops or slip failure counters; they appear faintly on the writing line for 1.5 s and clear.
 - **Honest limit:** It does not identify individual speakers; anyone speaking loudly near the microphone while the attention window is open (or starting with `"Khata"`) can issue a command.
