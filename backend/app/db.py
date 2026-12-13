@@ -310,6 +310,58 @@ CREATE TABLE IF NOT EXISTS missed_demand_events (
 );
 CREATE INDEX IF NOT EXISTS idx_missed_demand_key      ON missed_demand_events(product_key, occurred_at);
 CREATE INDEX IF NOT EXISTS idx_missed_demand_occurred ON missed_demand_events(occurred_at);
+
+CREATE TABLE IF NOT EXISTS inventory_items (
+  id                  INTEGER PRIMARY KEY,
+  shop_id             INTEGER NOT NULL DEFAULT 1 REFERENCES shops(id) ON DELETE CASCADE,
+  product_name        TEXT NOT NULL CHECK (length(product_name) BETWEEN 1 AND 100),
+  brand               TEXT CHECK (brand IS NULL OR length(brand) <= 80),
+  variant             TEXT CHECK (variant IS NULL OR length(variant) <= 80),
+  package_size        TEXT CHECK (package_size IS NULL OR length(package_size) <= 60),
+  base_unit           TEXT NOT NULL DEFAULT 'piece' CHECK (length(base_unit) BETWEEN 1 AND 30),
+  purchase_unit       TEXT CHECK (purchase_unit IS NULL OR length(purchase_unit) <= 30),
+  conversion_factor   REAL CHECK (conversion_factor IS NULL OR conversion_factor > 0),
+  low_stock_threshold REAL CHECK (low_stock_threshold IS NULL OR low_stock_threshold >= 0),
+  aliases_json        TEXT NOT NULL DEFAULT '[]',
+  search_key          TEXT NOT NULL,
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_inv_items_shop_key ON inventory_items(shop_id, search_key);
+
+CREATE TABLE IF NOT EXISTS stock_balances (
+  item_id             INTEGER PRIMARY KEY REFERENCES inventory_items(id) ON DELETE CASCADE,
+  shop_id             INTEGER NOT NULL DEFAULT 1 REFERENCES shops(id) ON DELETE CASCADE,
+  current_quantity    REAL NOT NULL DEFAULT 0 CHECK (current_quantity >= 0),
+  unit                TEXT NOT NULL CHECK (length(unit) BETWEEN 1 AND 30),
+  updated_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_inv_bal_shop ON stock_balances(shop_id);
+
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id                      INTEGER PRIMARY KEY,
+  shop_id                 INTEGER NOT NULL DEFAULT 1 REFERENCES shops(id) ON DELETE CASCADE,
+  item_id                 INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+  movement_type           TEXT NOT NULL CHECK (movement_type IN (
+    'initial_stock', 'stock_received', 'stock_sold',
+    'damaged_goods', 'missing_goods', 'adjustment', 'correction'
+  )),
+  quantity_delta          REAL NOT NULL,
+  reported_quantity       REAL NOT NULL CHECK (reported_quantity >= 0),
+  reported_unit           TEXT NOT NULL CHECK (length(reported_unit) BETWEEN 1 AND 30),
+  base_unit               TEXT NOT NULL CHECK (length(base_unit) BETWEEN 1 AND 30),
+  conversion_applied      REAL NOT NULL DEFAULT 1.0 CHECK (conversion_applied > 0),
+  source                  TEXT NOT NULL CHECK (source IN ('voice', 'typed', 'delivery', 'adjustment', 'system')) DEFAULT 'voice',
+  confirmation_status     TEXT NOT NULL CHECK (confirmation_status IN ('confirmed', 'pending', 'cancelled')) DEFAULT 'confirmed',
+  source_delivery_id      INTEGER REFERENCES deliveries(id),
+  source_delivery_item_id INTEGER REFERENCES delivery_items(id),
+  note                    TEXT,
+  original_transcript     TEXT,
+  client_request_id       TEXT,
+  created_at              TEXT NOT NULL,
+  UNIQUE (shop_id, client_request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_inv_mov_shop_item ON stock_movements(shop_id, item_id, created_at DESC);
 """
 
 _SHOP_SCOPED_TABLES = (
@@ -319,6 +371,9 @@ _SHOP_SCOPED_TABLES = (
     "deliveries",
     "commitments",
     "missed_demand_events",
+    "inventory_items",
+    "stock_balances",
+    "stock_movements",
 )
 
 

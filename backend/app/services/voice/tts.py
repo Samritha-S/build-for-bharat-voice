@@ -263,6 +263,31 @@ async def open_sarvam_tts_stream(
         else _CODEC_MEDIA_TYPES.get(codec, "audio/mpeg")
     )
 
+    byte_iter = resp.aiter_bytes(chunk_size=4096)
+    first_chunk = b""
+    try:
+        async for c in byte_iter:
+            if c:
+                first_chunk = c
+                break
+    except Exception as exc:
+        await stream_cm.__aexit__(None, None, None)
+        await client.aclose()
+        raise AppError(
+            status_code=502,
+            code="tts_unavailable",
+            message="Speech synthesis stream failed before delivering audio.",
+        ) from exc
+
+    if not first_chunk:
+        await stream_cm.__aexit__(None, None, None)
+        await client.aclose()
+        raise AppError(
+            status_code=502,
+            code="tts_unavailable",
+            message="Speech synthesis returned empty audio.",
+        )
+
     logger.info(
         "Sarvam TTS stream opened: shop_id=%s lang=%s context=%s model=%s speaker=%s",
         shop_id,
@@ -274,7 +299,8 @@ async def open_sarvam_tts_stream(
 
     async def _chunk_generator() -> AsyncIterator[bytes]:
         try:
-            async for chunk in resp.aiter_bytes(chunk_size=4096):
+            yield first_chunk
+            async for chunk in byte_iter:
                 if chunk:
                     yield chunk
         finally:
@@ -399,6 +425,31 @@ async def open_elevenlabs_stream(
             message="Speech synthesis failed.",
         )
 
+    byte_iter = resp.aiter_bytes(chunk_size=4096)
+    first_chunk = b""
+    try:
+        async for c in byte_iter:
+            if c:
+                first_chunk = c
+                break
+    except Exception as exc:
+        await stream_cm.__aexit__(None, None, None)
+        await client.aclose()
+        raise AppError(
+            status_code=502,
+            code="tts_unavailable",
+            message="Speech synthesis stream failed before delivering audio.",
+        ) from exc
+
+    if not first_chunk:
+        await stream_cm.__aexit__(None, None, None)
+        await client.aclose()
+        raise AppError(
+            status_code=502,
+            code="tts_unavailable",
+            message="Speech synthesis returned empty audio.",
+        )
+
     logger.info(
         "ElevenLabs TTS stream opened: shop_id=%s lang=%s context=%s model=%s",
         shop_id,
@@ -409,7 +460,8 @@ async def open_elevenlabs_stream(
 
     async def _chunk_generator() -> AsyncIterator[bytes]:
         try:
-            async for chunk in resp.aiter_bytes(chunk_size=4096):
+            yield first_chunk
+            async for chunk in byte_iter:
                 if chunk:
                     yield chunk
         finally:
@@ -425,6 +477,9 @@ async def open_elevenlabs_stream(
         "media_type": "audio/mpeg",
     }
     return _chunk_generator(), meta
+
+
+_RECOVERABLE_TTS_FALLBACK_CODES = {"tts_timeout", "tts_unavailable", "tts_rate_limited"}
 
 
 async def open_tts_stream(
@@ -446,10 +501,31 @@ async def open_tts_stream(
             context=context,
             shop_id=shop_id,
         )
-    return await open_sarvam_tts_stream(
-        text=text,
-        language=canonical,
-        context=context,
-        shop_id=shop_id,
-        speaker=speaker,
-    )
+    try:
+        return await open_sarvam_tts_stream(
+            text=text,
+            language=canonical,
+            context=context,
+            shop_id=shop_id,
+            speaker=speaker,
+        )
+    except AppError as exc:
+        if (
+            provider == "auto"
+            and exc.code in _RECOVERABLE_TTS_FALLBACK_CODES
+            and get_elevenlabs_api_key()
+            and get_elevenlabs_voice_id(canonical)
+        ):
+            logger.warning(
+                "TTS fallback routed: shop_id=%s from=sarvam to=elevenlabs lang=%s reason=%s",
+                shop_id,
+                canonical,
+                exc.code,
+            )
+            return await open_elevenlabs_stream(
+                text=text,
+                language=canonical,
+                context=context,
+                shop_id=shop_id,
+            )
+        raise

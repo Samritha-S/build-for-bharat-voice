@@ -45,6 +45,11 @@ IntentType = Literal[
     "AUDIT_DELIVERY",
     "QUERY_DELIVERIES",
     "QUERY_ATTENTION",
+    "INVENTORY_CREATE",
+    "INVENTORY_RECEIVE",
+    "INVENTORY_SELL",
+    "INVENTORY_QUERY",
+    "INVENTORY_LOW_STOCK",
     "UNKNOWN",
 ]
 
@@ -141,6 +146,8 @@ class VoiceTranscribeResponse(BaseModel):
     model: str = "saaras:v4"
     latency_ms: int = 0
     deduplicated: bool = False
+    fallback_used: bool = False
+    fallback_reason: str | None = None
 
 
 class VoiceSpeakRequest(BaseModel):
@@ -438,3 +445,54 @@ class VoiceIdMatchRequest(BaseModel):
     sample: list[float] | None = Field(default=None)
     duration_ms: int | None = Field(default=None, ge=0, le=60000)
     snr_db: float | None = Field(default=None, ge=-20, le=100)
+
+
+InventoryMovementType = Literal[
+    "initial_stock",
+    "stock_received",
+    "stock_sold",
+    "damaged_goods",
+    "missing_goods",
+    "adjustment",
+    "correction",
+]
+
+
+class CreateInventoryItemRequest(BaseModel):
+    """Request body for POST /api/inventory/items."""
+
+    product_name: str = Field(..., min_length=1, max_length=100)
+    brand: str | None = Field(default=None, max_length=80)
+    variant: str | None = Field(default=None, max_length=80)
+    package_size: str | None = Field(default=None, max_length=60)
+    base_unit: str = Field(default="packet", min_length=1, max_length=30)
+    purchase_unit: str | None = Field(default=None, max_length=30)
+    conversion_factor: float | None = Field(default=None, gt=0, le=100_000)
+    initial_quantity: float = Field(default=0.0, ge=0, le=1_000_000)
+    low_stock_threshold: float | None = Field(default=None, ge=0, le=1_000_000)
+    aliases: list[str] = Field(default_factory=list, max_length=12)
+    original_transcript: str | None = Field(default=None, max_length=300)
+    client_request_id: str | None = Field(default=None, max_length=100)
+    source: Literal["voice", "typed", "delivery", "adjustment", "system"] = "voice"
+
+
+class CreateStockMovementRequest(BaseModel):
+    """Request body for POST /api/inventory/movements."""
+
+    item_id: int = Field(..., ge=1)
+    movement_type: InventoryMovementType
+    quantity: float = Field(..., ge=0, le=1_000_000)
+    unit: str | None = Field(default=None, max_length=30)
+    conversion_factor: float | None = Field(default=None, gt=0, le=100_000)
+    save_conversion: bool = True
+    source: Literal["voice", "typed", "delivery", "adjustment", "system"] = "voice"
+    confirmation_status: Literal["confirmed", "pending", "cancelled"] = "confirmed"
+    note: str | None = Field(default=None, max_length=200)
+    original_transcript: str | None = Field(default=None, max_length=300)
+    client_request_id: str | None = Field(default=None, max_length=100)
+
+
+class UpdateInventoryThresholdRequest(BaseModel):
+    """Request body for PATCH /api/inventory/{item_id}/threshold."""
+
+    low_stock_threshold: float | None = Field(default=None, ge=0, le=1_000_000)

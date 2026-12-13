@@ -7,6 +7,7 @@ from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from app.nlu.inventory_parser import parse_inventory_utterance
 from app.nlu.lexicon import load_business_lexicon, load_numbers_data
 from app.nlu.normalize import _NATIVE_DIGIT_MAP
 from app.services.deliveries import compute_item_discrepancy
@@ -717,6 +718,16 @@ def _parse_business_queries(text: str) -> BusinessParseResult | None:
     if _contains_any_cue(low, biz.get("query_attention_cues", [])):
         return BusinessParseResult(intent="QUERY_ATTENTION", data={}, confidence=0.9)
 
+    if re.search(
+        r"\b(?:what\s+deliveries\s+(?:are\s+)?pending|pending\s+deliveries|deliveries\s+(?:are\s+)?pending)\b",
+        low,
+    ):
+        return BusinessParseResult(
+            intent="QUERY_PROMISES",
+            data={"party_name": None, "status": "open"},
+            confidence=0.9,
+        )
+
     if any(
         re.search(rf"\b{cue}\b", low) if cue.isascii() else cue in low
         for cue in biz.get("query_promises_cues", [])
@@ -766,6 +777,15 @@ def parse_business_utterance(text: str, language: str = "en-IN") -> BusinessPars
     q = _parse_business_queries(text)
     if q is not None:
         return q
+
+    inv = parse_inventory_utterance(text)
+    if inv is not None:
+        return BusinessParseResult(
+            intent=inv.intent,
+            data=inv.data,
+            confidence=inv.confidence,
+            missing=inv.missing,
+        )
 
     pc = _parse_promise_create(text)
     if pc is not None:

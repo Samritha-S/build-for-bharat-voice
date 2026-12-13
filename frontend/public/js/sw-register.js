@@ -9,7 +9,7 @@
     return;
   }
 
-  var HEAL_KEY = "khata_sw_healed_v14";
+  var HEAL_KEY = "khata_sw_healed_v18";
   var initialController = navigator.serviceWorker.controller;
 
   function triggerOneShotReload() {

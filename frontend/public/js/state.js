@@ -25,10 +25,12 @@ import {
   createCommitmentsFromDelivery,
   createDelivery,
   createEntry,
+  createInventoryItem,
   createLostSale,
   createPasskeyChallenge,
   createPromise,
   createStaffAccount,
+  createStockMovement,
   decidePendingApproval,
   deleteOwnerPasskey,
   deleteShopVocabularyTerm,
@@ -39,6 +41,7 @@ import {
   fetchCustomers,
   fetchDeliveries,
   fetchDeliveryDetail,
+  fetchInventory,
   fetchLanguageCatalogue,
   fetchLostSales,
   fetchMe,
@@ -127,11 +130,13 @@ import {
   checkOfflineLanguageAvailability,
   consumeLastUtteranceVoiceSample,
   getOnDeviceCapabilities,
+  getLastTtsPlaybackDiagnostics,
   installOfflineLanguagePack,
   isMediaRecorderSupported,
   isMediaRecordingActive,
   isSpeaking,
   isSpeechRecognitionSupported,
+  replayLastSpeech,
   speakText,
   startAudioMonitor,
   startListening,
@@ -141,6 +146,7 @@ import {
   stopListening,
   stopMediaRecording,
   stopUtteranceVoiceCapture,
+  unlockAudioPlayback,
 } from "./speech.js";
 import {
   clearSyncBackoffTimer,
@@ -175,6 +181,7 @@ const ATTENTION_QUESTION_MS = 30_000;
 const FAINT_UNKNOWN_CLEAR_MS = 1_500;
 const SHOP_MODE_STORAGE_KEY = "voice_khata_shop_mode";
 const AUTO_LANG_STORAGE_KEY = "voice_khata_auto_language";
+const AUDIO_PROFILE_STORAGE_KEY = "voice_khata_audio_profile";
 const QUICK_SAVE_STORAGE_KEY = "voice_khata_quick_save";
 const OFFLINE_ONLY_STORAGE_KEY = "voice_khata_offline_only";
 const DATA_SAVER_STORAGE_KEY = "voice_khata_data_saver";
@@ -211,6 +218,23 @@ function readSavedShopMode() {
 function writeSavedShopMode(enabled) {
   try {
     window.localStorage.setItem(SHOP_MODE_STORAGE_KEY, enabled ? "on" : "off");
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function readSavedAudioCaptureProfile() {
+  try {
+    const saved = window.localStorage.getItem(AUDIO_PROFILE_STORAGE_KEY);
+    return saved === "raw_quiet" ? "raw_quiet" : "shop_balanced";
+  } catch {
+    return "shop_balanced";
+  }
+}
+
+function writeSavedAudioCaptureProfile(profile) {
+  try {
+    window.localStorage.setItem(AUDIO_PROFILE_STORAGE_KEY, profile);
   } catch {
     // Ignore storage failures
   }
@@ -414,6 +438,7 @@ const state = {
     tts_configured: false,
   },
   sttMode: "transcribe", // "transcribe" | "codemix"
+  audioCaptureProfile: "shop_balanced", // "shop_balanced" | "raw_quiet"
   offlineCapabilities: getOnDeviceCapabilities(),
   offlineLangStatus: Object.fromEntries(
     SUPPORTED_LANGUAGES.map((code) => [code, "checking"])
@@ -467,6 +492,8 @@ const state = {
   lostSalesPeriod: "30d",
   deliveriesData: { deliveries: [], total: 0, discrepancy_count: 0 },
   activeDeliveryDetail: null,
+  inventoryData: { items: [], counts: { total_items: 0, low_stock: 0, restock_suggested: 0 }, recent_movements: [] },
+  inventoryLowStockOnly: false,
   businessDraft: null,
   authReady: false,
   authUser: null,
@@ -911,9 +938,20 @@ export function pauseSession({ speak = false } = {}) {
 
   if (speak) {
     speakText(msg, state.language, {
+      useCloudTts: shouldUseCloudTts(),
+      skipCloudTts: Boolean(state.dataSaverMode || !state.isOnline),
+      muteAutoSpeech: !state.autoSpeakReplies,
       onStart: () => notify(),
       onMissingVoice: () => {
         state.voiceNoticeKey = "no_voice_installed";
+        notify();
+      },
+      onProviderFallback: () => {
+        state.voiceNoticeKey = "err_tts_unavailable";
+        notify();
+      },
+      onPlaybackBlocked: () => {
+        state.voiceNoticeKey = "err_tts_unavailable";
         notify();
       },
       onEnd: () => notify(),
@@ -946,9 +984,20 @@ export function stopSessionByVoice() {
   notify();
 
   speakText(goodbye, state.language, {
+    useCloudTts: shouldUseCloudTts(),
+    skipCloudTts: Boolean(state.dataSaverMode || !state.isOnline),
+    muteAutoSpeech: !state.autoSpeakReplies,
     onStart: () => notify(),
     onMissingVoice: () => {
       state.voiceNoticeKey = "no_voice_installed";
+      notify();
+    },
+    onProviderFallback: () => {
+      state.voiceNoticeKey = "err_tts_unavailable";
+      notify();
+    },
+    onPlaybackBlocked: () => {
+      state.voiceNoticeKey = "err_tts_unavailable";
       notify();
     },
     onEnd: () => {
@@ -978,6 +1027,14 @@ function scheduleAutoListen(delayMs, nextExpecting) {
   }, delayMs);
 }
 
+export function shouldUseCloudTts() {
+  return Boolean(
+    state.voiceProviders?.tts_configured &&
+      state.isOnline &&
+      hasWorkingTts(state.language)
+  );
+}
+
 /**
  * Speak a message (via sentence queue) and, when the entire queue ends,
  * start the 12 s / 30 s attention window countdown and open the microphone after 600 ms.
@@ -991,11 +1048,7 @@ function speakAndContinueSession(
   clearSessionIdleTimer();
   openAttentionWindow({ startCountdown: false });
 
-  const useCloudTts = Boolean(
-    state.voiceProviders?.tts_configured &&
-      state.isOnline &&
-      hasWorkingTts(state.language)
-  );
+  const useCloudTts = shouldUseCloudTts();
 
   speakText(spokenPrompt, state.language, {
     context,
@@ -1009,7 +1062,19 @@ function speakAndContinueSession(
       state.voiceNoticeKey = "no_voice_installed";
       notify();
     },
+    onProviderFallback: () => {
+      state.voiceNoticeKey = "err_tts_unavailable";
+      notify();
+    },
+    onPlaybackBlocked: () => {
+      state.voiceNoticeKey = "err_tts_unavailable";
+      notify();
+    },
     onEnd: () => {
+      const ttsDiag = getLastTtsPlaybackDiagnostics();
+      if (ttsDiag.played && state.voiceNoticeKey === "err_tts_unavailable") {
+        state.voiceNoticeKey = null;
+      }
       onAfterSpeech?.();
       if (state.session.active && !state.session.paused) {
         openAttentionWindow({ startCountdown: true });
@@ -1138,7 +1203,7 @@ export async function refreshLedgerData({ forceAll = false } = {}) {
 
   try {
     const fetchAllSections = !state.dataSaverMode || forceAll;
-    const [custData, todayData, overviewData, promisesData, lostSalesData, deliveriesData, secData, provData, vocabData] =
+    const [custData, todayData, overviewData, promisesData, lostSalesData, deliveriesData, inventoryData, secData, provData, vocabData] =
       await Promise.all([
         fetchCustomers(),
         fetchTodaySummary(),
@@ -1151,6 +1216,9 @@ export async function refreshLedgerData({ forceAll = false } = {}) {
           : Promise.resolve(null),
         fetchAllSections || state.activeSection === "deliveries"
           ? fetchDeliveries().catch(() => null)
+          : Promise.resolve(null),
+        fetchAllSections || state.activeSection === "inventory"
+          ? fetchInventory({ lowStockOnly: state.inventoryLowStockOnly }).catch(() => null)
           : Promise.resolve(null),
         fetchSecurityStatus().catch(() => null),
         fetchVoiceProviders().catch(() => null),
@@ -1169,6 +1237,7 @@ export async function refreshLedgerData({ forceAll = false } = {}) {
     if (promisesData) state.promisesData = promisesData;
     if (lostSalesData) state.lostSalesData = lostSalesData;
     if (deliveriesData) state.deliveriesData = deliveriesData;
+    if (inventoryData) state.inventoryData = inventoryData;
     if (secData?.security) state.securitySummary = secData.security;
     if (provData?.providers) {
       state.voiceProviders = provData.providers;
@@ -1463,11 +1532,22 @@ function enterConfirmingWithParchi(
     );
 
     speakText(prompt, state.language, {
+      useCloudTts: shouldUseCloudTts(),
+      skipCloudTts: Boolean(state.dataSaverMode || !state.isOnline),
+      muteAutoSpeech: !state.autoSpeakReplies,
       onStart: () => {
         notify();
       },
       onMissingVoice: () => {
         state.voiceNoticeKey = "no_voice_installed";
+        notify();
+      },
+      onProviderFallback: () => {
+        state.voiceNoticeKey = "err_tts_unavailable";
+        notify();
+      },
+      onPlaybackBlocked: () => {
+        state.voiceNoticeKey = "err_tts_unavailable";
         notify();
       },
       onEnd: () => {
@@ -2513,7 +2593,10 @@ export async function processTranscript(
       res.intent === "ADD_PROMISE" ||
       res.intent === "UPDATE_PROMISE" ||
       res.intent === "ADD_LOST_SALE" ||
-      res.intent === "AUDIT_DELIVERY"
+      res.intent === "AUDIT_DELIVERY" ||
+      res.intent === "INVENTORY_CREATE" ||
+      res.intent === "INVENTORY_RECEIVE" ||
+      res.intent === "INVENTORY_SELL"
     ) {
       state.unknownStreak = 0;
       enterBusinessDraft(res);
@@ -2524,7 +2607,9 @@ export async function processTranscript(
       res.intent === "QUERY_PROMISES" ||
       res.intent === "QUERY_LOST_SALES" ||
       res.intent === "QUERY_DELIVERIES" ||
-      res.intent === "QUERY_ATTENTION"
+      res.intent === "QUERY_ATTENTION" ||
+      res.intent === "INVENTORY_QUERY" ||
+      res.intent === "INVENTORY_LOW_STOCK"
     ) {
       state.unknownStreak = 0;
       handleBusinessQueryAnswer(res);
@@ -2770,14 +2855,15 @@ async function finishSarvamRecording(recResult) {
   notify();
 
   const reqId = generateClientRequestId();
+  const requestedLanguage = state.autoLanguage ? "unknown" : state.language;
   logDebug(
-    `stt: upload bytes=${recResult.blob?.size || 0} mime=${recResult.mimeType || "-"} dur=${recResult.durationSeconds}s lang=${state.language} mode=${state.sttMode || "transcribe"}`
+    `stt: upload bytes=${recResult.blob?.size || 0} mime=${recResult.mimeType || "-"} wav=${Boolean(diag.normalizedWav)} dur=${recResult.durationSeconds}s lang=${requestedLanguage} mode=${state.sttMode || "transcribe"}`
   );
   try {
     const sttRes = await transcribeVoiceAudio({
       blob: recResult.blob,
       filename: recResult.filename,
-      language: state.language,
+      language: requestedLanguage,
       mode: state.sttMode || "transcribe",
       durationSeconds: recResult.durationSeconds,
       clientRequestId: reqId,
@@ -2785,19 +2871,30 @@ async function finishSarvamRecording(recResult) {
     });
     const transcript = String(sttRes?.transcript || "").trim();
     logDebug(
-      `stt: response status=${sttRes?.provider_status || "ok"} detected=${sttRes?.detected_language || "-"} len=${transcript.length}`
+      `stt: provider=${sttRes?.provider || "sarvam"} model=${sttRes?.model || "-"} fb=${Boolean(sttRes?.fallback_used)} reason=${sttRes?.fallback_reason || "-"} status=${sttRes?.provider_status || "ok"} detected=${sttRes?.detected_language || "-"} latency=${sttRes?.latency_ms ?? 0}ms len=${transcript.length}`
     );
     if (!transcript) {
-      const emptyKey =
-        quality === "faint_or_noisy"
-          ? "err_audio_too_faint"
-          : "err_stt_empty_transcript";
+      let emptyMsg = t("err_stt_empty_transcript");
+      if (quality === "noisy") {
+        emptyMsg = t("err_audio_too_noisy");
+      } else if (quality === "faint_or_noisy") {
+        emptyMsg = t("err_audio_too_faint");
+      }
       state.phase = restingPhaseForActiveSlip();
-      state.statusMessage = t(emptyKey);
-      state.errorMessage = t(emptyKey);
+      state.statusMessage = emptyMsg;
+      state.errorMessage = emptyMsg;
       state.showTypedBox = true;
       notify();
       return;
+    }
+    const detectedLang = sttRes?.detected_language;
+    if (
+      state.autoLanguage &&
+      detectedLang &&
+      detectedLang !== "unknown" &&
+      isUiSupported(detectedLang)
+    ) {
+      state.recognizerLanguage = normalizeLanguageCode(detectedLang);
     }
     state.attentionOpen = true;
     state.session.active = true;
@@ -2870,7 +2967,7 @@ function beginListening(expectingMode) {
     const audioBitsPerSecond = state.dataSaverMode ? 24_000 : 48_000;
     startMediaRecording({
       maxDurationMs,
-      captureProfile: "shop_balanced",
+      captureProfile: state.audioCaptureProfile || "shop_balanced",
       audioBitsPerSecond,
       collectVoiceId: collectVoice,
       onStart: () => {
@@ -3076,6 +3173,7 @@ function beginListening(expectingMode) {
  * - If paused: resume session + audio monitor, open attention window, and start listening.
  */
 export async function handleSealTap() {
+  unlockAudioPlayback();
   clearPostSpeechTimer();
   clearSessionIdleTimer();
 
@@ -3296,6 +3394,13 @@ function resolveRecognitionStrategy(lang) {
 
 export function toggleSttMode() {
   state.sttMode = state.sttMode === "codemix" ? "transcribe" : "codemix";
+  notify();
+}
+
+export function toggleAudioCaptureProfile() {
+  state.audioCaptureProfile =
+    state.audioCaptureProfile === "raw_quiet" ? "shop_balanced" : "raw_quiet";
+  writeSavedAudioCaptureProfile(state.audioCaptureProfile);
   notify();
 }
 
@@ -3602,6 +3707,7 @@ export async function confirmCurrentParchi({
   byVoice = false,
   confirmedLarge = false,
 } = {}) {
+  unlockAudioPlayback();
   const parchi = state.parchi;
   if (!parchi || state.phase === STATES.SAVING) {
     return;
@@ -3786,6 +3892,7 @@ export async function confirmCurrentParchi({
 }
 
 export function cancelCurrentParchi({ byVoice = false } = {}) {
+  unlockAudioPlayback();
   clearPostSpeechTimer();
   clearSessionIdleTimer();
   disarmParchiVeto();
@@ -3925,7 +4032,7 @@ export function setMobileTab(tab) {
 }
 
 export function setActiveSection(section) {
-  const valid = ["overview", "khata", "promises", "lost_sales", "deliveries", "security"];
+  const valid = ["overview", "khata", "promises", "lost_sales", "deliveries", "inventory", "security"];
   if (!valid.includes(section)) {
     return;
   }
@@ -4346,6 +4453,17 @@ export async function setPromiseFilter(statusFilter) {
     notify();
   } catch (err) {
     console.error("Failed to filter promises:", err);
+  }
+}
+
+export async function setInventoryFilter(lowStockOnly) {
+  state.inventoryLowStockOnly = Boolean(lowStockOnly);
+  notify();
+  try {
+    state.inventoryData = await fetchInventory({ lowStockOnly: state.inventoryLowStockOnly });
+    notify();
+  } catch (err) {
+    console.error("Failed to filter inventory:", err);
   }
 }
 
@@ -4785,6 +4903,82 @@ function enterBusinessDraft(res) {
           damaged: formatNumber(dmgTotal),
         })
       : t("spoken_delivery_need_supplier");
+  } else if (res.intent === "INVENTORY_CREATE") {
+    const label = [data.brand, data.product_name, data.variant].filter(Boolean).join(" ").trim();
+    const qtyNum = Number(data.initial_quantity || 0);
+    const unit = data.base_unit || "packet";
+    state.businessDraft = {
+      kind: "INVENTORY_CREATE",
+      clientRequestId: generateClientRequestId(),
+      product_name: data.product_name || "",
+      brand: data.brand || null,
+      variant: data.variant || null,
+      package_size: data.package_size || null,
+      base_unit: unit,
+      initial_quantity: qtyNum,
+      parchi_summary: data.parchi_summary || "",
+      original_transcript: data.original_transcript || state.finalText || "",
+    };
+    spoken = t("spoken_inv_create_confirm", {
+      item: label || data.product_name,
+      qty: formatNumber(qtyNum),
+      unit,
+    });
+  } else if (res.intent === "INVENTORY_RECEIVE" || res.intent === "INVENTORY_SELL") {
+    if (data.item_status === "none") {
+      state.businessDraft = null;
+      state.phase = STATES.UNKNOWN;
+      state.expecting = "command";
+      const missingMsg = t("err_inv_not_found");
+      state.statusMessage = missingMsg;
+      state.errorMessage = missingMsg;
+      notify();
+      speakAndContinueSession(missingMsg, "command");
+      return;
+    }
+    const matchedLabel = data.matched_item
+      ? [data.matched_item.brand, data.matched_item.product_name, data.matched_item.variant]
+          .filter(Boolean)
+          .join(" ")
+      : data.item_query || "";
+    const qtyNum = Number(data.quantity || 0);
+    const unit = data.unit || data.base_unit || "packet";
+    state.businessDraft = {
+      kind: res.intent,
+      clientRequestId: generateClientRequestId(),
+      item_query: data.item_query || "",
+      item_status: data.item_status || "exact",
+      item_id: data.item_id ?? null,
+      matched_item: data.matched_item || null,
+      candidates: Array.isArray(data.candidates) ? data.candidates : [],
+      quantity: qtyNum,
+      unit,
+      conversion_factor: data.conversion_factor ?? "",
+      needs_conversion: Boolean(data.needs_conversion),
+      requested_unit: data.requested_unit || unit,
+      base_unit: data.base_unit || data.matched_item?.base_unit || unit,
+      projected_quantity: data.projected_quantity ?? null,
+      original_transcript: data.original_transcript || state.finalText || "",
+    };
+    if (state.businessDraft.item_status === "ambiguous") {
+      spoken = t("inv_disambiguate");
+    } else if (state.businessDraft.needs_conversion) {
+      spoken = t("inv_need_conversion", {
+        base_unit: state.businessDraft.base_unit,
+        unit: state.businessDraft.requested_unit,
+      });
+    } else {
+      spoken = t(
+        res.intent === "INVENTORY_RECEIVE"
+          ? "spoken_inv_receive_confirm"
+          : "spoken_inv_sell_confirm",
+        {
+          qty: formatNumber(qtyNum),
+          unit,
+          item: matchedLabel,
+        }
+      );
+    }
   }
 
   state.statusMessage = spoken;
@@ -4800,6 +4994,7 @@ export function updateBusinessDraft(patch) {
 }
 
 export function cancelBusinessDraft() {
+  unlockAudioPlayback();
   state.businessDraft = null;
   state.phase = STATES.IDLE;
   state.expecting = "command";
@@ -4811,6 +5006,7 @@ export function cancelBusinessDraft() {
 }
 
 export async function confirmBusinessDraft() {
+  unlockAudioPlayback();
   const draft = state.businessDraft;
   if (!draft || state.phase === STATES.SAVING) return;
 
@@ -4938,6 +5134,52 @@ export async function confirmBusinessDraft() {
         count: formatNumber(created.length),
         supplier: draft.supplierName,
       });
+    } else if (draft.kind === "INVENTORY_CREATE") {
+      await createInventoryItem({
+        product_name: draft.product_name,
+        brand: draft.brand || null,
+        variant: draft.variant || null,
+        package_size: draft.package_size || null,
+        base_unit: draft.base_unit || "packet",
+        initial_quantity: Number(draft.initial_quantity || 0),
+        original_transcript: draft.original_transcript || null,
+        client_request_id: draft.clientRequestId,
+        source: draft.source || state.lastInputSource || "voice",
+      });
+      state.activeSection = "inventory";
+      const label = [draft.brand, draft.product_name].filter(Boolean).join(" ").trim();
+      spoken = t("spoken_inv_saved", { item: label || draft.product_name });
+    } else if (draft.kind === "INVENTORY_RECEIVE" || draft.kind === "INVENTORY_SELL") {
+      if (!draft.item_id) {
+        state.phase = STATES.CONFIRMING;
+        state.errorMessage = t("inv_disambiguate");
+        notify();
+        return;
+      }
+      if (draft.needs_conversion && (!draft.conversion_factor || Number(draft.conversion_factor) <= 0)) {
+        state.phase = STATES.CONFIRMING;
+        state.errorMessage = t("err_inv_conversion");
+        notify();
+        return;
+      }
+      await createStockMovement({
+        item_id: Number(draft.item_id),
+        movement_type: draft.kind === "INVENTORY_RECEIVE" ? "stock_received" : "stock_sold",
+        quantity: Number(draft.quantity || 0),
+        unit: draft.unit || draft.base_unit,
+        conversion_factor:
+          draft.conversion_factor !== "" && draft.conversion_factor != null
+            ? Number(draft.conversion_factor)
+            : null,
+        original_transcript: draft.original_transcript || null,
+        client_request_id: draft.clientRequestId,
+        source: draft.source || state.lastInputSource || "voice",
+      });
+      state.activeSection = "inventory";
+      const label = draft.matched_item
+        ? [draft.matched_item.brand, draft.matched_item.product_name].filter(Boolean).join(" ")
+        : draft.item_query;
+      spoken = t("spoken_inv_saved", { item: label });
     }
 
     state.businessDraft = null;
@@ -5158,6 +5400,37 @@ function handleBusinessQueryAnswer(res) {
       spoken = t("spoken_query_attention_found", { items: top });
     }
     state.activeSection = "overview";
+  } else if (res.intent === "INVENTORY_QUERY") {
+    if (data.status === "exact" && data.item) {
+      const label = [data.item.brand, data.item.product_name, data.item.variant]
+        .filter(Boolean)
+        .join(" ");
+      spoken = t("spoken_inv_query_found", {
+        item: label,
+        qty: formatNumber(data.item.current_quantity),
+        unit: data.item.unit,
+      });
+      state.activeSection = "inventory";
+    } else if (data.status === "ambiguous") {
+      spoken = t("inv_disambiguate");
+      state.activeSection = "inventory";
+    } else {
+      spoken = t("spoken_inv_query_none", { item: data.item_query || "" });
+    }
+  } else if (res.intent === "INVENTORY_LOW_STOCK") {
+    const lowItems = data.items || [];
+    state.inventoryLowStockOnly = true;
+    state.inventoryData = data;
+    if (lowItems.length === 0) {
+      spoken = t("spoken_inv_low_none");
+    } else {
+      const names = lowItems
+        .slice(0, 3)
+        .map((it) => `${[it.brand, it.product_name].filter(Boolean).join(" ")} (${formatNumber(it.current_quantity)} ${it.unit})`)
+        .join(", ");
+      spoken = t("spoken_inv_low_found", { items: names });
+    }
+    state.activeSection = "inventory";
   }
 
   state.answer = { kind: res.intent, spoken, data };
@@ -5628,6 +5901,21 @@ export function triggerSwUpdateAction() {
   applySwUpdate();
 }
 
+export function replayLastSpokenReply() {
+  return replayLastSpeech({
+    onStart: () => notify(),
+    onProviderFallback: () => {
+      state.voiceNoticeKey = "err_tts_unavailable";
+      notify();
+    },
+    onPlaybackBlocked: () => {
+      state.voiceNoticeKey = "err_tts_unavailable";
+      notify();
+    },
+    onEnd: () => notify(),
+  });
+}
+
 export function initStore() {
   onUnauthorized(() => {
     clearAllUnlockedShopKeys();
@@ -5639,6 +5927,7 @@ export function initStore() {
   state.lastLanguage = mruLanguages[0] || state.language;
   state.shopMode = readSavedShopMode();
   state.autoLanguage = readSavedAutoLanguage();
+  state.audioCaptureProfile = readSavedAudioCaptureProfile();
   state.quickSave = readSavedQuickSave();
   state.offlineOnlyVoice = readSavedOfflineOnly();
   state.dataSaverMode = readSavedDataSaver();

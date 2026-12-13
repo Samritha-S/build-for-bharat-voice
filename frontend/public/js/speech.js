@@ -120,7 +120,20 @@ let speechWatchdogId = null;
 let activeQueueToken = 0;
 let currentlySpeaking = false;
 let activeAudioEl = null;
+let sharedTtsAudioEl = null;
+let audioPlaybackUnlocked = false;
 let activeAudioUrl = "";
+let playbackStallTimerId = null;
+let lastTtsBlobRecord = null;
+let lastTtsDiagnostics = {
+  provider: null,
+  status: "idle",
+  bytes: 0,
+  played: false,
+  autoplayBlocked: false,
+  error: null,
+  updatedAt: null,
+};
 const ttsAudioCache = new Map();
 const MAX_TTS_CACHE_ITEMS = 12;
 let availableVoices = [];
@@ -340,20 +353,151 @@ function computeWatchdogBudgetMs(chunkText) {
   );
 }
 
+function clearPlaybackStallTimer() {
+  if (playbackStallTimerId !== null) {
+    window.clearTimeout(playbackStallTimerId);
+    playbackStallTimerId = null;
+  }
+}
+
+function getOrCreateSharedAudioEl() {
+  if (sharedTtsAudioEl) return sharedTtsAudioEl;
+  if (typeof Audio === "undefined") return null;
+  const el = new Audio();
+  el.preload = "auto";
+  try {
+    el.playsInline = true;
+  } catch {
+    // Ignore in environments without playsInline property
+  }
+  sharedTtsAudioEl = el;
+  return el;
+}
+
+let silentUnlockBlobUrl = "";
+
+function getSilentUnlockBlobUrl() {
+  if (silentUnlockBlobUrl) return silentUnlockBlobUrl;
+  if (typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+    return "";
+  }
+  // Minimal 46-byte 1-sample silent PCM WAV blob URL (allowed by CSP media-src 'self' blob:)
+  const wavBytes = new Uint8Array([
+    0x52, 0x49, 0x46, 0x46, 0x26, 0x00, 0x00, 0x00,
+    0x57, 0x41, 0x56, 0x45, 0x66, 0x6d, 0x74, 0x20,
+    0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+    0x40, 0x1f, 0x00, 0x00, 0x80, 0x3e, 0x00, 0x00,
+    0x02, 0x00, 0x10, 0x00, 0x64, 0x61, 0x74, 0x61,
+    0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
+  ]);
+  silentUnlockBlobUrl = URL.createObjectURL(new Blob([wavBytes], { type: "audio/wav" }));
+  return silentUnlockBlobUrl;
+}
+
+/**
+ * Prime the persistent <audio> element synchronously inside a user gesture so
+ * async Cloud TTS playback (.play() after fetch) is not blocked by autoplay policy.
+ */
+export function unlockAudioPlayback() {
+  if (typeof window === "undefined") return false;
+  const el = getOrCreateSharedAudioEl();
+  if (!el || audioPlaybackUnlocked) {
+    return Boolean(el);
+  }
+  if (currentlySpeaking && !el.paused) {
+    audioPlaybackUnlocked = true;
+    return true;
+  }
+  const unlockUrl = getSilentUnlockBlobUrl();
+  if (!unlockUrl) {
+    return Boolean(el);
+  }
+  const gestureToken = activeQueueToken;
+  try {
+    el.muted = true;
+    el.src = unlockUrl;
+    const p = el.play();
+    if (p && typeof p.then === "function") {
+      p.then(() => {
+        audioPlaybackUnlocked = true;
+        if (activeQueueToken === gestureToken && el.src === unlockUrl) {
+          try {
+            el.pause();
+            el.currentTime = 0;
+            el.muted = false;
+          } catch {
+            el.muted = false;
+          }
+        } else {
+          el.muted = false;
+        }
+      }).catch(() => {
+        el.muted = false;
+      });
+    } else {
+      el.muted = false;
+      audioPlaybackUnlocked = true;
+    }
+  } catch {
+    el.muted = false;
+  }
+  if (AudioCtxCtor) {
+    try {
+      const ctx = new AudioCtxCtor();
+      if (ctx.state === "suspended") {
+        ctx.resume().finally(() => ctx.close().catch(() => {}));
+      } else {
+        ctx.close().catch(() => {});
+      }
+    } catch {
+      // Ignore AudioContext unlock errors
+    }
+  }
+  return true;
+}
+
+export function getLastTtsPlaybackDiagnostics() {
+  return { ...lastTtsDiagnostics };
+}
+
+export function replayLastSpeech({ onStart, onEnd, onPlaybackBlocked, onProviderFallback } = {}) {
+  if (!lastTtsBlobRecord || !lastTtsBlobRecord.blob) {
+    return false;
+  }
+  unlockAudioPlayback();
+  const myToken = ++activeQueueToken;
+  currentlySpeaking = true;
+  onStart?.();
+  playAudioBlob(lastTtsBlobRecord.blob, myToken, {
+    meta: lastTtsBlobRecord.meta,
+    onEnd,
+    onPlaybackBlocked,
+    onProviderFallback,
+  });
+  return true;
+}
+
 /**
  * Cancel speech ONLY for explicit barge-in or language switch (Item A).
  */
 export function cancelSpeech(reason = "barge-in") {
   activeQueueToken += 1;
   clearSpeechWatchdog();
+  clearPlaybackStallTimer();
   if (activeAudioEl) {
     try {
       activeAudioEl.pause();
-      activeAudioEl.removeAttribute("src");
+      if (activeAudioEl !== sharedTtsAudioEl) {
+        activeAudioEl.removeAttribute("src");
+      } else {
+        activeAudioEl.currentTime = 0;
+      }
     } catch {
       // Ignore cleanup errors
     }
-    activeAudioEl = null;
+    if (activeAudioEl !== sharedTtsAudioEl) {
+      activeAudioEl = null;
+    }
   }
   if (activeAudioUrl) {
     try {
@@ -528,52 +672,160 @@ function cacheTtsBlob(key, blob) {
   }
 }
 
-function playAudioBlob(blob, myToken, { onEnd, onFallback }) {
+function playAudioBlob(
+  blob,
+  myToken,
+  { meta = {}, onEnd, onFallback, onPlaybackBlocked, onProviderFallback } = {}
+) {
+  clearPlaybackStallTimer();
   const url = URL.createObjectURL(blob);
+  if (activeAudioUrl && activeAudioUrl !== url) {
+    try {
+      URL.revokeObjectURL(activeAudioUrl);
+    } catch {
+      // Ignore revoke error
+    }
+  }
   activeAudioUrl = url;
-  const audio = new Audio(url);
+  const audio = getOrCreateSharedAudioEl() || new Audio();
+  audio.muted = false;
+  audio.volume = 1.0;
+  try {
+    audio.pause();
+  } catch {
+    // Ignore pause error
+  }
+  audio.src = url;
   activeAudioEl = audio;
-  const cleanup = () => {
-    if (activeAudioEl === audio) activeAudioEl = null;
+  let settled = false;
+
+  const diagBase = {
+    provider: meta?.provider || "cloud",
+    speaker: meta?.speaker || null,
+    model: meta?.model || null,
+    bytes: blob.size,
+    mediaType: meta?.mediaType || blob.type || "audio/mpeg",
+    updatedAt: new Date().toISOString(),
+  };
+
+  const releaseUrl = () => {
+    clearPlaybackStallTimer();
     if (activeAudioUrl === url) {
-      URL.revokeObjectURL(url);
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore
+      }
       activeAudioUrl = "";
     }
+  };
+
+  const onEnded = () => {
+    if (settled) return;
+    settled = true;
+    cleanupListeners();
+    releaseUrl();
     if (myToken === activeQueueToken) {
       currentlySpeaking = false;
+      lastTtsDiagnostics = {
+        ...diagBase,
+        status: "played",
+        played: true,
+        autoplayBlocked: false,
+        error: null,
+      };
       onEnd?.();
     }
   };
-  audio.addEventListener("ended", cleanup, { once: true });
-  audio.addEventListener(
-    "error",
-    () => {
-      if (activeAudioEl === audio) activeAudioEl = null;
-      if (activeAudioUrl === url) {
-        URL.revokeObjectURL(url);
-        activeAudioUrl = "";
-      }
-      if (myToken !== activeQueueToken) return;
-      currentlySpeaking = false;
-      onFallback?.();
-    },
-    { once: true }
-  );
-  audio.play().catch(() => {
-    if (activeAudioUrl === url) {
-      URL.revokeObjectURL(url);
-      activeAudioUrl = "";
-    }
-    activeAudioEl = null;
+
+  const onError = () => {
+    if (settled) return;
+    settled = true;
+    cleanupListeners();
+    releaseUrl();
+    const mediaErrCode = audio.error?.code ?? "unknown";
+    logDebug(`tts: audio decode/playback error code=${mediaErrCode}`);
     if (myToken !== activeQueueToken) return;
     currentlySpeaking = false;
-    onFallback?.();
-  });
+    lastTtsDiagnostics = {
+      ...diagBase,
+      status: "decode_error",
+      played: false,
+      autoplayBlocked: false,
+      error: `media_error_${mediaErrCode}`,
+    };
+    onProviderFallback?.({ reason: "decode_error", code: mediaErrCode });
+    onFallback?.({ reason: "decode_error" });
+  };
+
+  function cleanupListeners() {
+    audio.removeEventListener("ended", onEnded);
+    audio.removeEventListener("error", onError);
+  }
+
+  audio.addEventListener("ended", onEnded, { once: true });
+  audio.addEventListener("error", onError, { once: true });
+
+  const stallMs = Math.min(35_000, Math.max(12_000, Math.round(blob.size / 2)));
+  playbackStallTimerId = window.setTimeout(() => {
+    if (settled || myToken !== activeQueueToken) return;
+    logDebug("tts: playback stall watchdog triggered");
+    onEnded();
+  }, stallMs);
+
+  let playPromise = null;
+  try {
+    playPromise = audio.play();
+  } catch (err) {
+    playPromise = Promise.reject(err);
+  }
+
+  Promise.resolve(playPromise)
+    .then(() => {
+      if (myToken !== activeQueueToken || settled) return;
+      audioPlaybackUnlocked = true;
+      lastTtsDiagnostics = {
+        ...diagBase,
+        status: "playing",
+        played: true,
+        autoplayBlocked: false,
+        error: null,
+      };
+      logDebug(
+        `tts: playing provider=${diagBase.provider} bytes=${diagBase.bytes} mime=${diagBase.mediaType}`
+      );
+    })
+    .catch((err) => {
+      if (settled) return;
+      settled = true;
+      cleanupListeners();
+      releaseUrl();
+      if (myToken !== activeQueueToken) return;
+      currentlySpeaking = false;
+      const errName = err?.name || "PlaybackError";
+      const isAutoplayBlocked = errName === "NotAllowedError";
+      logDebug(`tts: playback rejected (${errName}): ${err?.message || ""}`);
+      lastTtsDiagnostics = {
+        ...diagBase,
+        status: isAutoplayBlocked ? "autoplay_blocked" : "play_error",
+        played: false,
+        autoplayBlocked: isAutoplayBlocked,
+        error: errName,
+      };
+      if (isAutoplayBlocked) {
+        onPlaybackBlocked?.({ reason: "autoplay_blocked", error: err });
+        onEnd?.();
+      } else {
+        onProviderFallback?.({ reason: errName, error: err });
+        onFallback?.({ reason: errName });
+      }
+    });
 }
 
 /**
- * Speak text via ElevenLabs streaming TTS (when enabled) with in-memory static phrase caching
- * and safe offline/fallback handling.
+ * Speak text via Cloud TTS (Sarvam Bulbul v4 Flash primary / ElevenLabs alternative)
+ * with explicit error/autoplay handling and visible text fallback (never silently
+ * substituting browser speechSynthesis for a failing/blocked Cloud TTS response).
  */
 export function speakText(
   text,
@@ -582,6 +834,7 @@ export function speakText(
     onStart,
     onEnd,
     onMissingVoice,
+    onPlaybackBlocked,
     onProviderFallback,
     context = "confirmation",
     useCloudTts,
@@ -593,13 +846,16 @@ export function speakText(
 ) {
   stopListening("before-speak");
   clearSpeechWatchdog();
+  clearPlaybackStallTimer();
   if (activeAudioEl) {
     try {
       activeAudioEl.pause();
     } catch {
       // Ignore
     }
-    activeAudioEl = null;
+    if (activeAudioEl !== sharedTtsAudioEl) {
+      activeAudioEl = null;
+    }
   }
   if (activeAudioUrl) {
     try {
@@ -629,16 +885,35 @@ export function speakText(
   const shouldUseCloudTts = useCloudTts !== undefined ? Boolean(useCloudTts) : Boolean(useElevenLabs);
   const cacheKey = `${ttsProvider || "default"}:${language || "en-IN"}:${trimmed}`;
   if (shouldUseCloudTts && !skipCloudTts && typeof window !== "undefined") {
-    const cachedBlob = ttsAudioCache.get(cacheKey);
+    const finishCloudTextFallback = (reason, err = null) => {
+      if (myToken !== activeQueueToken) return;
+      currentlySpeaking = false;
+      lastTtsDiagnostics = {
+        provider: ttsProvider || "sarvam",
+        status: "fallback_text",
+        bytes: 0,
+        played: false,
+        autoplayBlocked: false,
+        error: reason || err?.code || err?.message || "tts_unavailable",
+        updatedAt: new Date().toISOString(),
+      };
+      onProviderFallback?.({ reason, error: err });
+      onEnd?.();
+    };
+
+    const cachedEntry = ttsAudioCache.get(cacheKey);
+    const cachedBlob = cachedEntry instanceof Blob ? cachedEntry : cachedEntry?.blob;
+    const cachedMeta = cachedEntry instanceof Blob ? { provider: ttsProvider || "sarvam" } : cachedEntry?.meta;
     if (cachedBlob && cachedBlob.size > 0) {
       currentlySpeaking = true;
+      lastTtsBlobRecord = { blob: cachedBlob, meta: cachedMeta };
       onStart?.();
       playAudioBlob(cachedBlob, myToken, {
+        meta: cachedMeta,
         onEnd,
-        onFallback: () => {
-          onProviderFallback?.();
-          speakViaBrowserSynth(trimmed, language, myToken, { onStart, onEnd, onMissingVoice });
-        },
+        onPlaybackBlocked,
+        onProviderFallback,
+        onFallback: ({ reason }) => finishCloudTextFallback(reason),
       });
       return;
     }
@@ -646,27 +921,28 @@ export function speakText(
     currentlySpeaking = true;
     onStart?.();
     fetchVoiceSpeechBlob({ text: trimmed, language, context, provider: ttsProvider })
-      .then((blob) => {
+      .then((res) => {
         if (myToken !== activeQueueToken) return;
+        const blob = res instanceof Blob ? res : res?.blob;
+        const meta = res instanceof Blob ? { provider: ttsProvider || "sarvam" } : (res?.meta || {});
         if (!blob || blob.size === 0) {
           throw new Error("empty_tts_audio");
         }
+        lastTtsBlobRecord = { blob, meta };
         if (trimmed.length <= 60) {
-          cacheTtsBlob(cacheKey, blob);
+          cacheTtsBlob(cacheKey, { blob, meta });
         }
         playAudioBlob(blob, myToken, {
+          meta,
           onEnd,
-          onFallback: () => {
-            onProviderFallback?.();
-            speakViaBrowserSynth(trimmed, language, myToken, { onStart, onEnd, onMissingVoice });
-          },
+          onPlaybackBlocked,
+          onProviderFallback,
+          onFallback: ({ reason }) => finishCloudTextFallback(reason),
         });
       })
-      .catch(() => {
-        if (myToken !== activeQueueToken) return;
-        currentlySpeaking = false;
-        onProviderFallback?.();
-        speakViaBrowserSynth(trimmed, language, myToken, { onStart, onEnd, onMissingVoice });
+      .catch((err) => {
+        logDebug(`tts: fetch failed (${err?.code || err?.message || "unknown"})`);
+        finishCloudTextFallback(err?.code || "fetch_failed", err);
       });
     return;
   }
@@ -726,7 +1002,28 @@ export const AUDIO_CAPTURE_PROFILES = {
   },
 };
 
-function buildSupportedAudioConstraints(profileName = "shop_balanced") {
+export async function listAudioInputDevices() {
+  if (
+    typeof navigator === "undefined" ||
+    !navigator.mediaDevices ||
+    typeof navigator.mediaDevices.enumerateDevices !== "function"
+  ) {
+    return [];
+  }
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices
+      .filter((d) => d.kind === "audioinput")
+      .map((d, idx) => ({
+        deviceId: d.deviceId || "default",
+        label: d.label || `Microphone ${idx + 1}`,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function buildSupportedAudioConstraints(profileName = "shop_balanced", deviceId = null) {
   const profile = AUDIO_CAPTURE_PROFILES[profileName] || AUDIO_CAPTURE_PROFILES.shop_balanced;
   const supported =
     typeof navigator !== "undefined" &&
@@ -744,6 +1041,9 @@ function buildSupportedAudioConstraints(profileName = "shop_balanced") {
   if (!supported || supported.channelCount !== false) {
     constraints.channelCount = 1;
   }
+  if (deviceId && typeof deviceId === "string") {
+    constraints.deviceId = { ideal: deviceId };
+  }
   return { constraints, profile };
 }
 
@@ -758,13 +1058,22 @@ export function classifyAudioQuality(diagnostics) {
   const avgRms = Number(diagnostics.avgRms ?? 0);
   const silenceRatio = Number(diagnostics.silenceRatio ?? 0);
   const voiceRatio = Number(diagnostics.voiceActivityRatio ?? 0);
+  const floorRms = Number(diagnostics.rawNoiseFloorRms ?? diagnostics.noiseFloorRms ?? 0);
   const snrDb = diagnostics.snrEstimateDb;
 
-  if (peak < 0.003 && avgRms < 0.001) {
+  if (peak <= 0.001 && avgRms <= 0.0005) {
     return "silence";
   }
-  if (!diagnostics.heardSpeech && silenceRatio >= 0.96 && peak < 0.012) {
+  if (!diagnostics.heardSpeech && silenceRatio >= 0.99 && peak <= 0.003) {
     return "silence";
+  }
+  if (
+    snrDb !== null &&
+    snrDb !== undefined &&
+    ((floorRms >= 0.035 && Number(snrDb) < 8) ||
+      (silenceRatio < 0.08 && Number(snrDb) < 6))
+  ) {
+    return "noisy";
   }
   if (
     peak < 0.02 ||
@@ -776,12 +1085,271 @@ export function classifyAudioQuality(diagnostics) {
   return "ok";
 }
 
+function writeAsciiToView(view, offset, str) {
+  for (let i = 0; i < str.length; i += 1) {
+    view.setUint8(offset + i, str.charCodeAt(i));
+  }
+}
+
+export async function encodeMonoWav16k(blob) {
+  if (!blob || blob.size < 64 || !AudioCtxCtor || typeof blob.arrayBuffer !== "function") {
+    return null;
+  }
+  let decodeCtx = null;
+  try {
+    const rawBuf = await blob.arrayBuffer();
+    decodeCtx = new AudioCtxCtor();
+    const audioBuf = await decodeCtx.decodeAudioData(rawBuf.slice(0));
+    if (!audioBuf || !audioBuf.length || !audioBuf.sampleRate) {
+      return null;
+    }
+
+    const numChannels = Math.max(1, audioBuf.numberOfChannels || 1);
+    const srcLen = audioBuf.length;
+    const monoSrc = new Float32Array(srcLen);
+    for (let ch = 0; ch < numChannels; ch += 1) {
+      const chData = audioBuf.getChannelData(ch);
+      for (let i = 0; i < srcLen; i += 1) {
+        monoSrc[i] += chData[i] / numChannels;
+      }
+    }
+
+    const srcRate = audioBuf.sampleRate;
+    const dstRate = 16_000;
+    let rawSamples = monoSrc;
+    if (srcRate !== dstRate) {
+      const dstLen = Math.max(1, Math.round((srcLen * dstRate) / srcRate));
+      rawSamples = new Float32Array(dstLen);
+      const ratio = srcLen / dstLen;
+      for (let i = 0; i < dstLen; i += 1) {
+        const pos = i * ratio;
+        const idx = Math.floor(pos);
+        const frac = pos - idx;
+        const s0 = monoSrc[Math.min(idx, srcLen - 1)];
+        const s1 = monoSrc[Math.min(idx + 1, srcLen - 1)];
+        rawSamples[i] = s0 + (s1 - s0) * frac;
+      }
+    }
+
+    const rawN = rawSamples.length;
+    const frameSize = 320; // 20 ms at 16 kHz
+
+    // Raw waveform diagnostics before preprocessing
+    let rawSumSq = 0;
+    let rawPeakAmp = 0;
+    let rawSilentCount = 0;
+    const rawFrameRms = [];
+    let rfSumSq = 0;
+    let rfCount = 0;
+    for (let i = 0; i < rawN; i += 1) {
+      const clamped = Math.max(-1, Math.min(1, rawSamples[i]));
+      const absS = Math.abs(clamped);
+      if (absS > rawPeakAmp) rawPeakAmp = absS;
+      if (absS < 0.005) rawSilentCount += 1;
+      rawSumSq += clamped * clamped;
+      rfSumSq += clamped * clamped;
+      rfCount += 1;
+      if (rfCount === frameSize || i === rawN - 1) {
+        rawFrameRms.push(Math.sqrt(rfSumSq / rfCount));
+        rfSumSq = 0;
+        rfCount = 0;
+      }
+    }
+    const rawSortedRms = [...rawFrameRms].sort((a, b) => a - b);
+    const rawFloorIdx = Math.min(
+      rawSortedRms.length - 1,
+      Math.max(0, Math.floor(rawSortedRms.length * 0.15))
+    );
+    const rawNoiseFloorRms = rawSortedRms.length
+      ? Math.max(0.0005, rawSortedRms[rawFloorIdx])
+      : 0.002;
+    const rawPeakRms = rawSortedRms.length ? rawSortedRms[rawSortedRms.length - 1] : 0;
+
+    // 1. Gentle 85 Hz 1st-order high-pass filter to attenuate AC/fan hum and mic thump
+    const rc = 1.0 / (2.0 * Math.PI * 85.0);
+    const dt = 1.0 / dstRate;
+    const alpha = rc / (rc + dt);
+    const hp = new Float32Array(rawN);
+    let prevX = rawSamples[0] || 0;
+    let prevY = 0;
+    for (let i = 0; i < rawN; i += 1) {
+      const x = rawSamples[i];
+      const y = alpha * (prevY + x - prevX);
+      hp[i] = y;
+      prevX = x;
+      prevY = y;
+    }
+
+    // 2. Trim long leading/trailing silence (keep 300ms padding on active region)
+    const hpFrameRms = [];
+    let hfSumSq = 0;
+    let hfCount = 0;
+    for (let i = 0; i < rawN; i += 1) {
+      hfSumSq += hp[i] * hp[i];
+      hfCount += 1;
+      if (hfCount === frameSize || i === rawN - 1) {
+        hpFrameRms.push(Math.sqrt(hfSumSq / hfCount));
+        hfSumSq = 0;
+        hfCount = 0;
+      }
+    }
+    const sortedHpRms = [...hpFrameRms].sort((a, b) => a - b);
+    const hpFloorIdx = Math.min(
+      sortedHpRms.length - 1,
+      Math.max(0, Math.floor(sortedHpRms.length * 0.15))
+    );
+    const noiseFloorRms = sortedHpRms.length
+      ? Math.max(0.0005, sortedHpRms[hpFloorIdx])
+      : rawNoiseFloorRms;
+    let sliceStart = 0;
+    let sliceEnd = rawN;
+    if (rawN > dstRate * 1.5 && noiseFloorRms < 0.025 && hpFrameRms.length >= 2) {
+      const trimThresh = Math.min(0.035, Math.max(0.012, noiseFloorRms * 1.8));
+      const activeRuns = [];
+      for (let i = 0; i < hpFrameRms.length - 1; i += 1) {
+        if (hpFrameRms[i] >= trimThresh && hpFrameRms[i + 1] >= trimThresh) {
+          activeRuns.push(i);
+        }
+      }
+      if (activeRuns.length > 0) {
+        const padFrames = 30; // 600 ms
+        const fStart = Math.max(0, activeRuns[0] - padFrames);
+        const fEnd = Math.min(hpFrameRms.length, activeRuns[activeRuns.length - 1] + 2 + padFrames);
+        const candStart = fStart * frameSize;
+        const candEnd = Math.min(rawN, fEnd * frameSize);
+        const minKeep = Math.min(rawN, Math.round(dstRate * 1.5));
+        let fullEnergy = 0;
+        let candEnergy = 0;
+        for (let i = 0; i < rawN; i += 1) fullEnergy += hp[i] * hp[i];
+        for (let i = candStart; i < candEnd; i += 1) candEnergy += hp[i] * hp[i];
+        if (candEnd - candStart >= minKeep && (fullEnergy === 0 || candEnergy >= 0.60 * fullEnergy)) {
+          sliceStart = candStart;
+          sliceEnd = candEnd;
+        }
+      }
+    }
+
+    const trimmed = hp.subarray(sliceStart, sliceEnd);
+    const n = trimmed.length;
+    if (n < 64) {
+      return null;
+    }
+
+    // 3. Peak-safe gentle RMS gain boost (target 0.12 RMS, max 4x gain, peak <= 0.90)
+    let trimSumSq = 0;
+    let trimMaxAbs = 0;
+    for (let i = 0; i < n; i += 1) {
+      const v = trimmed[i];
+      trimSumSq += v * v;
+      const a = Math.abs(v);
+      if (a > trimMaxAbs) trimMaxAbs = a;
+    }
+    const trimRms = Math.sqrt(trimSumSq / n);
+    let gain = trimRms > 0.002 ? Math.min(4.0, Math.max(1.0, 0.12 / trimRms)) : 1.0;
+    if (trimMaxAbs * gain > 0.90 && trimMaxAbs > 0) {
+      gain = Math.max(1.0, Math.min(gain, 0.90 / trimMaxAbs));
+    }
+
+    const wavBuf = new ArrayBuffer(44 + n * 2);
+    const view = new DataView(wavBuf);
+    writeAsciiToView(view, 0, "RIFF");
+    view.setUint32(4, 36 + n * 2, true);
+    writeAsciiToView(view, 8, "WAVE");
+    writeAsciiToView(view, 12, "fmt ");
+    view.setUint32(16, 16, true); // PCM subchunk size
+    view.setUint16(20, 1, true); // linear PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, dstRate, true);
+    view.setUint32(28, dstRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeAsciiToView(view, 36, "data");
+    view.setUint32(40, n * 2, true);
+
+    let sumSq = 0;
+    let peakAmp = 0;
+    let silentCount = 0;
+    let clippedCount = 0;
+    const frameRmsList = [];
+    let frameSumSq = 0;
+    let frameCount = 0;
+
+    for (let i = 0; i < n; i += 1) {
+      const clamped = Math.max(-0.98, Math.min(0.98, trimmed[i] * gain));
+      const absS = Math.abs(clamped);
+      if (absS > peakAmp) peakAmp = absS;
+      if (absS < 0.005) silentCount += 1;
+      if (absS >= 0.98) clippedCount += 1;
+      sumSq += clamped * clamped;
+      frameSumSq += clamped * clamped;
+      frameCount += 1;
+      if (frameCount === frameSize || i === n - 1) {
+        frameRmsList.push(Math.sqrt(frameSumSq / frameCount));
+        frameSumSq = 0;
+        frameCount = 0;
+      }
+      const int16 = clamped < 0 ? Math.round(clamped * 32768) : Math.round(clamped * 32767);
+      view.setInt16(44 + i * 2, Math.max(-32768, Math.min(32767, int16)), true);
+    }
+
+    const sortedRms = [...frameRmsList].sort((a, b) => a - b);
+    const outFloorIdx = Math.min(
+      sortedRms.length - 1,
+      Math.max(0, Math.floor(sortedRms.length * 0.15))
+    );
+    const outFloorRms = sortedRms.length ? Math.max(0.0005, sortedRms[outFloorIdx]) : 0.002;
+    const peakRms = sortedRms.length ? sortedRms[sortedRms.length - 1] : 0;
+    const avgRms = Math.sqrt(sumSq / n);
+    const activeThresh = Math.max(0.012, outFloorRms * 2.2);
+    const activeFrames = frameRmsList.filter((r) => r >= activeThresh).length;
+    const voiceActivityRatio = frameRmsList.length
+      ? Number((activeFrames / frameRmsList.length).toFixed(3))
+      : 0;
+    const rawActiveThresh = Math.max(0.012, rawNoiseFloorRms * 2.2);
+    const rawActiveFrames = rawFrameRms.filter((r) => r >= rawActiveThresh).length;
+    const rawVoiceRatio = rawFrameRms.length
+      ? Number((rawActiveFrames / rawFrameRms.length).toFixed(3))
+      : 0;
+
+    return {
+      wavBlob: new Blob([wavBuf], { type: "audio/wav" }),
+      pcmMetrics: {
+        durationSeconds: Number(Math.max(0.1, n / dstRate).toFixed(2)),
+        rawDurationSeconds: Number(Math.max(0.1, rawN / dstRate).toFixed(2)),
+        sampleRate: dstRate,
+        avgRms: Number(avgRms.toFixed(5)),
+        rawAvgRms: Number(Math.sqrt(rawSumSq / rawN).toFixed(5)),
+        peakRms: Number(peakRms.toFixed(5)),
+        peakAmplitude: Number(peakAmp.toFixed(5)),
+        rawPeakAmplitude: Number(rawPeakAmp.toFixed(5)),
+        silenceRatio: Number((silentCount / n).toFixed(3)),
+        rawSilenceRatio: Number((rawSilentCount / rawN).toFixed(3)),
+        clippingRatio: Number((clippedCount / n).toFixed(5)),
+        voiceActivityRatio: Math.max(voiceActivityRatio, rawVoiceRatio),
+        noiseFloorRms: Number(outFloorRms.toFixed(5)),
+        rawNoiseFloorRms: Number(rawNoiseFloorRms.toFixed(5)),
+        snrEstimateDb: Number(
+          (20 * Math.log10(Math.max(rawPeakRms, 0.0005) / rawNoiseFloorRms)).toFixed(1)
+        ),
+        heardSpeech: (rawPeakAmp >= 0.015 || peakAmp >= 0.02) && Math.max(voiceActivityRatio, rawVoiceRatio) > 0.02,
+      },
+    };
+  } catch {
+    return null;
+  } finally {
+    if (decodeCtx) {
+      decodeCtx.close().catch(() => {});
+    }
+  }
+}
+
 export async function startMediaRecording({
   maxDurationMs = 29_500,
   captureProfile = "shop_balanced",
+  deviceId = null,
   audioBitsPerSecond = null,
   collectVoiceId = false,
-  silenceStopMs = 2_100,
+  silenceStopMs = 2_400,
   initialSilenceTimeoutMs = 9_000,
   onStart,
   onAutoStop,
@@ -795,7 +1363,7 @@ export async function startMediaRecording({
     return true;
   }
 
-  const { constraints: audioConstraints, profile } = buildSupportedAudioConstraints(captureProfile);
+  const { constraints: audioConstraints, profile } = buildSupportedAudioConstraints(captureProfile, deviceId);
   const targetBitrate = audioBitsPerSecond > 0 ? audioBitsPerSecond : profile.audioBitsPerSecond;
 
   let stream = null;
@@ -843,11 +1411,13 @@ export async function startMediaRecording({
   let peakAmplitude = 0;
   let rmsSum = 0;
   let totalFrames = 0;
+  let nonSuspendedFrames = 0;
   let activeFrames = 0;
   let silentFrames = 0;
   let clippedSamples = 0;
   let totalSamples = 0;
   let noiseEst = 0.005;
+  let noiseInitMin = Infinity;
   let analyserSampleRate = trackSettings?.sampleRate || null;
   const bandSums = new Float64Array(VOICE_FEATURE_DIM);
   let bandFrames = 0;
@@ -894,15 +1464,23 @@ export async function startMediaRecording({
     }
   });
 
-  recorder.addEventListener("stop", () => {
-    const hasAnalyserMetrics = Boolean(ctx);
+  recorder.addEventListener("stop", async () => {
+    const liveHasAnalyser = Boolean(ctx) && nonSuspendedFrames > 0;
     recObj.active = false;
     recObj.cleanup();
-    const durationSeconds = Number(
+    const fallbackDuration = Number(
       Math.max(0.1, (performance.now() - startedAt) / 1000).toFixed(2)
     );
-    const outMime = recObj.mimeType || "audio/webm";
-    const blob = new Blob(chunks, { type: outMime });
+    const rawMime = recObj.mimeType || "audio/webm";
+    const rawBlob = new Blob(chunks, { type: rawMime });
+
+    // Normalize WebM/Opus chunks into 16kHz mono PCM WAV with exact waveform metrics when decodable
+    const wavResult = !recObj.cancelled ? await encodeMonoWav16k(rawBlob) : null;
+    const outBlob = wavResult ? wavResult.wavBlob : rawBlob;
+    const outMime = wavResult ? "audio/wav" : rawMime;
+    const pcm = wavResult?.pcmMetrics || null;
+    const durationSeconds = pcm ? pcm.durationSeconds : fallbackDuration;
+
     let voiceSample = null;
     if (collectVoiceId && bandFrames >= 4) {
       const snrDb = 20 * Math.log10(Math.max(peakRms, 0.001) / Math.max(noiseEst, 0.001));
@@ -913,29 +1491,56 @@ export async function startMediaRecording({
         snrDb
       );
     }
-    const avgRms = totalFrames > 0 ? Number((rmsSum / totalFrames).toFixed(5)) : 0;
-    const silenceRatio = totalFrames > 0 ? Number((silentFrames / totalFrames).toFixed(3)) : 0;
-    const voiceActivityRatio = totalFrames > 0 ? Number((activeFrames / totalFrames).toFixed(3)) : 0;
-    const clippingRatio = totalSamples > 0 ? Number((clippedSamples / totalSamples).toFixed(5)) : 0;
-    const snrEstimateDb = hasAnalyserMetrics
+
+    const avgRms = pcm
+      ? pcm.avgRms
+      : totalFrames > 0
+      ? Number((rmsSum / totalFrames).toFixed(5))
+      : 0;
+    const effectivePeakRms = pcm ? pcm.peakRms : Number(peakRms.toFixed(5));
+    const effectivePeakAmp = pcm ? pcm.peakAmplitude : Number(peakAmplitude.toFixed(5));
+    const silenceRatio = pcm
+      ? pcm.silenceRatio
+      : totalFrames > 0
+      ? Number((silentFrames / totalFrames).toFixed(3))
+      : 0;
+    const voiceActivityRatio = pcm
+      ? pcm.voiceActivityRatio
+      : totalFrames > 0
+      ? Number((activeFrames / totalFrames).toFixed(3))
+      : 0;
+    const clippingRatio = pcm
+      ? pcm.clippingRatio
+      : totalSamples > 0
+      ? Number((clippedSamples / totalSamples).toFixed(5))
+      : 0;
+    const noiseFloorRms = pcm ? pcm.noiseFloorRms : Number(noiseEst.toFixed(5));
+    const hasAnalyserMetrics = Boolean(pcm) || liveHasAnalyser;
+    const snrEstimateDb = pcm
+      ? pcm.snrEstimateDb
+      : liveHasAnalyser
       ? Number((20 * Math.log10(Math.max(peakRms, 0.0005) / Math.max(noiseEst, 0.0005))).toFixed(1))
       : null;
+    const effectiveHeardSpeech = pcm ? pcm.heardSpeech : heardSpeech;
 
     const diagnostics = {
       durationSeconds,
-      blobBytes: blob.size,
+      blobBytes: outBlob.size,
       mimeType: outMime,
-      sampleRate: analyserSampleRate || null,
+      originalMimeType: rawMime,
+      originalBlobBytes: rawBlob.size,
+      normalizedWav: Boolean(wavResult),
+      sampleRate: pcm ? pcm.sampleRate : analyserSampleRate || null,
       hasAnalyserMetrics,
       avgRms,
-      peakRms: Number(peakRms.toFixed(5)),
-      peakAmplitude: Number(peakAmplitude.toFixed(5)),
+      peakRms: effectivePeakRms,
+      peakAmplitude: effectivePeakAmp,
       silenceRatio,
       clippingRatio,
       voiceActivityRatio,
-      noiseFloorRms: Number(noiseEst.toFixed(5)),
+      noiseFloorRms,
       snrEstimateDb,
-      heardSpeech,
+      heardSpeech: effectiveHeardSpeech,
       captureProfile,
       appliedConstraints: {
         echoCancellation: trackSettings?.echoCancellation ?? null,
@@ -951,11 +1556,11 @@ export async function startMediaRecording({
     }
     resolveStop?.({
       cancelled: recObj.cancelled,
-      blob,
+      blob: outBlob,
       mimeType: outMime,
       filename: mimeToFilename(outMime),
       durationSeconds,
-      peakRms,
+      peakRms: effectivePeakRms,
       voiceSample,
       diagnostics,
       quality,
@@ -965,6 +1570,9 @@ export async function startMediaRecording({
   if (AudioCtxCtor) {
     try {
       ctx = new AudioCtxCtor();
+      if (ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
       analyserSampleRate = ctx.sampleRate || analyserSampleRate;
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -977,6 +1585,11 @@ export async function startMediaRecording({
       const sampleFrame = () => {
         if (!recObj.active) return;
         const now = performance.now();
+        if (ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+          rafId = window.requestAnimationFrame(sampleFrame);
+          return;
+        }
         analyser.getByteTimeDomainData(timeBins);
         let sumSq = 0;
         let framePeak = 0;
@@ -990,15 +1603,24 @@ export async function startMediaRecording({
         totalSamples += timeBins.length;
         const rms = Math.sqrt(sumSq / timeBins.length);
         totalFrames += 1;
+        nonSuspendedFrames += 1;
         rmsSum += rms;
         if (rms > peakRms) peakRms = rms;
         if (framePeak > peakAmplitude) peakAmplitude = framePeak;
-        if (now - startedAt < 400 && rms > 0) {
-          noiseEst = noiseEst * 0.85 + rms * 0.15;
+        // Track ambient noise floor without letting immediate speech in the first 400ms inflate it
+        if (!heardSpeech && rms > 0 && rms < 0.025) {
+          if (rms < noiseInitMin) {
+            noiseInitMin = rms;
+          }
+          if (now - startedAt < 400) {
+            noiseEst = Math.min(noiseEst, Math.max(0.002, noiseInitMin));
+          } else {
+            noiseEst = noiseEst * 0.92 + rms * 0.08;
+          }
         }
         notifyAudioBand(quantizeRmsToBand(rms), true);
 
-        const speechThresh = Math.max(0.015, noiseEst * 2.2);
+        const speechThresh = Math.max(0.009, noiseEst * 2.0);
         if (rms < 0.005) {
           silentFrames += 1;
         }
@@ -1011,12 +1633,18 @@ export async function startMediaRecording({
             accumulateSpectrumIntoBands(freqBins, ctx.sampleRate, bandSums);
             bandFrames += 1;
           }
-        } else if (heardSpeech && now - lastSpeechAt >= silenceStopMs) {
-          stopMediaRecording({ triggerAutoCallback: true, onAutoStop });
-          return;
-        } else if (!heardSpeech && now - startedAt >= initialSilenceTimeoutMs) {
-          stopMediaRecording({ triggerAutoCallback: true, onAutoStop });
-          return;
+        } else {
+          if (rms > 0 && rms < speechThresh * 0.8) {
+            noiseEst = noiseEst * 0.96 + rms * 0.04;
+          }
+          if (heardSpeech && now - startedAt >= 800 && now - lastSpeechAt >= silenceStopMs) {
+            stopMediaRecording({ triggerAutoCallback: true, onAutoStop });
+            return;
+          }
+          if (!heardSpeech && now - startedAt >= initialSilenceTimeoutMs) {
+            stopMediaRecording({ triggerAutoCallback: true, onAutoStop });
+            return;
+          }
         }
 
         rafId = window.requestAnimationFrame(sampleFrame);
@@ -1905,4 +2533,12 @@ export function startListening(options) {
   }
 
   return launchRecognitionInstance(options);
+}
+
+if (typeof window !== "undefined") {
+  window.__khataVoiceDiagnostics = {
+    getTts: getLastTtsPlaybackDiagnostics,
+    replayTts: replayLastSpeech,
+    unlockAudio: unlockAudioPlayback,
+  };
 }

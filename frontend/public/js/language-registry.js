@@ -29,7 +29,7 @@ function makePhase1Entry({
     script,
     direction: "ltr",
     phase: 1,
-    localeFile: `/locales/${localeStem}.json?v=14`,
+    localeFile: `/locales/${localeStem}.json?v=18`,
     stt: {
       provider: "sarvam",
       model: "saaras:v4",

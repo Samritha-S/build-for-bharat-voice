@@ -13,6 +13,7 @@ import {
   getPhase1Languages,
   getPhase2Languages,
 } from "./language-registry.js";
+import { unlockAudioPlayback } from "./speech.js";
 import {
   handleSealTap,
   initAuth,
@@ -513,6 +514,7 @@ function wireInteractions() {
   if (typedForm && typedInput) {
     typedForm.addEventListener("submit", (e) => {
       e.preventDefault();
+      unlockAudioPlayback();
       const val = typedInput.value.trim();
       if (val) {
         typedInput.value = "";

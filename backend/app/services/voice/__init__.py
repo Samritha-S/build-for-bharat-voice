@@ -9,7 +9,13 @@ from app.services.voice.provider_config import (
     get_voice_provider_status,
     list_shop_vocabulary,
 )
-from app.services.voice.stt import transcribe_audio_with_sarvam, validate_audio_payload
+from app.services.voice.stt import (
+    enhance_wav_for_stt,
+    transcribe_audio,
+    transcribe_audio_with_elevenlabs,
+    transcribe_audio_with_sarvam,
+    validate_audio_payload,
+)
 from app.services.voice.tts import (
     open_elevenlabs_stream,
     open_sarvam_tts_stream,
@@ -28,7 +34,10 @@ __all__ = [
     "open_elevenlabs_stream",
     "open_sarvam_tts_stream",
     "open_tts_stream",
+    "enhance_wav_for_stt",
     "resolve_tts_provider_for_language",
+    "transcribe_audio",
+    "transcribe_audio_with_elevenlabs",
     "transcribe_audio_with_sarvam",
     "validate_audio_payload",
 ]

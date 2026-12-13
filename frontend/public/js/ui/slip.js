@@ -827,7 +827,7 @@ function computeViewKey(st) {
     return `clarify:${st.pending.id}:${firstMissing}`;
   }
   if (st.businessDraft) {
-    return `biz:${st.businessDraft.kind}:${st.businessDraft.clientRequestId || st.businessDraft.deliveryId || ""}:${lang}`;
+    return `biz:${st.businessDraft.kind}:${st.businessDraft.clientRequestId || st.businessDraft.deliveryId || ""}:${st.businessDraft.item_id || ""}:${st.businessDraft.item_status || ""}:${lang}`;
   }
   if (st.phase === STATES.ANSWERING && st.answer) {
     return `answer:${st.answer.kind}:${st.answer.customerId ?? st.answer.displayName ?? ""}:${st.answer.found}:${lang}`;
@@ -1044,6 +1044,74 @@ function createBusinessDraftView(initialDraft) {
         damaged: formatNumber(d.damagedCount),
       });
       body.appendChild(msg);
+    } else if (d.kind === "INVENTORY_CREATE") {
+      title.textContent = t("parchi_inv_create");
+      const summary = document.createElement("p");
+      summary.className = "biz-parchi-note";
+      summary.textContent =
+        d.parchi_summary ||
+        t("spoken_inv_create_confirm", {
+          item: [d.brand, d.product_name, d.variant].filter(Boolean).join(" "),
+          qty: formatNumber(d.initial_quantity || 0),
+          unit: d.base_unit || "packet",
+        });
+      body.appendChild(summary);
+    } else if (d.kind === "INVENTORY_RECEIVE" || d.kind === "INVENTORY_SELL") {
+      title.textContent =
+        d.kind === "INVENTORY_RECEIVE" ? t("parchi_inv_receive") : t("parchi_inv_sell");
+      if (d.item_status === "ambiguous" && Array.isArray(d.candidates)) {
+        const prompt = document.createElement("p");
+        prompt.className = "biz-parchi-note";
+        prompt.textContent = t("inv_disambiguate");
+        body.appendChild(prompt);
+        const list = document.createElement("div");
+        list.className = "parchi-candidates";
+        d.candidates.forEach((cand) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "candidate-btn";
+          const lbl = [cand.brand, cand.product_name, cand.variant].filter(Boolean).join(" ");
+          btn.textContent = `${lbl} (${formatNumber(cand.current_quantity)} ${cand.unit})`;
+          btn.addEventListener("click", () => {
+            updateBusinessDraft({
+              item_status: "exact",
+              item_id: cand.id,
+              matched_item: cand,
+            });
+          });
+          list.appendChild(btn);
+        });
+        body.appendChild(list);
+      } else {
+        const label = d.matched_item
+          ? [d.matched_item.brand, d.matched_item.product_name, d.matched_item.variant]
+              .filter(Boolean)
+              .join(" ")
+          : d.item_query;
+        const msg = document.createElement("p");
+        msg.className = "biz-parchi-note";
+        const msgParams = {
+          qty: formatNumber(d.quantity || 0),
+          unit: d.unit || d.base_unit || "packet",
+          item: label,
+        };
+        msg.textContent =
+          d.kind === "INVENTORY_RECEIVE"
+            ? t("spoken_inv_receive_confirm", msgParams)
+            : t("spoken_inv_sell_confirm", msgParams);
+        body.appendChild(msg);
+        if (d.needs_conversion) {
+          addField(
+            t("inv_need_conversion", {
+              base_unit: d.base_unit || "packet",
+              unit: d.requested_unit || d.unit || "carton",
+            }),
+            d.conversion_factor,
+            (v) => updateBusinessDraft({ conversion_factor: v }),
+            "number"
+          );
+        }
+      }
     }
   }
 

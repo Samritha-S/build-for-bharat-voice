@@ -48,6 +48,8 @@ class LanguageEntry:
     verification_status: ReadinessStatus
     notes: str = ""
     aliases: tuple[str, ...] = ()
+    elevenlabs_stt_code: str | None = None
+    elevenlabs_stt_verified: bool = False
 
 
 LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
@@ -61,7 +63,7 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         script="Latin",
         direction="ltr",
         phase=1,
-        locale_file="/locales/en.json?v=14",
+        locale_file="/locales/en.json?v=18",
         lexicon_file="en.json",
         stt_provider="sarvam",
         stt_model="saaras:v4",
@@ -83,6 +85,8 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         verification_status="verified",
         notes="Reference catalogue; supports English & Indian retail code-mixing.",
         aliases=("en",),
+        elevenlabs_stt_code="eng",
+        elevenlabs_stt_verified=True,
     ),
     LanguageEntry(
         code="hi-IN",
@@ -93,7 +97,7 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         script="Devanagari",
         direction="ltr",
         phase=1,
-        locale_file="/locales/hi.json?v=14",
+        locale_file="/locales/hi.json?v=18",
         lexicon_file="hi.json",
         stt_provider="sarvam",
         stt_model="saaras:v4",
@@ -115,6 +119,8 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         verification_status="verified",
         notes="Devanagari & Hinglish NLU verified.",
         aliases=("hi",),
+        elevenlabs_stt_code="hin",
+        elevenlabs_stt_verified=True,
     ),
     LanguageEntry(
         code="bn-IN",
@@ -125,7 +131,7 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         script="Bengali",
         direction="ltr",
         phase=1,
-        locale_file="/locales/bn.json?v=14",
+        locale_file="/locales/bn.json?v=18",
         lexicon_file="bn.json",
         stt_provider="sarvam",
         stt_model="saaras:v4",
@@ -145,8 +151,10 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
             "offline_stt": "unsupported",
         },
         verification_status="beta",
-        notes="UI & NLU lexicon complete; awaits native reviewer sign-off.",
+        notes="UI & NLU lexicon complete; awaits native reviewer sign-off. Scribe STT spells spelled-out words (e.g. দুইশ) cleanly only with Sarvam digits.",
         aliases=("bn",),
+        elevenlabs_stt_code="ben",
+        elevenlabs_stt_verified=False,
     ),
     LanguageEntry(
         code="gu-IN",
@@ -157,7 +165,7 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         script="Gujarati",
         direction="ltr",
         phase=1,
-        locale_file="/locales/gu.json?v=14",
+        locale_file="/locales/gu.json?v=18",
         lexicon_file="gu.json",
         stt_provider="sarvam",
         stt_model="saaras:v4",
@@ -177,8 +185,10 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
             "offline_stt": "unsupported",
         },
         verification_status="beta",
-        notes="UI & NLU lexicon complete; awaits native reviewer sign-off.",
+        notes="UI & NLU lexicon complete; awaits native reviewer sign-off. Scribe STT disabled pending spelled number normalisation.",
         aliases=("gu",),
+        elevenlabs_stt_code="guj",
+        elevenlabs_stt_verified=False,
     ),
     LanguageEntry(
         code="kn-IN",
@@ -189,7 +199,7 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         script="Kannada",
         direction="ltr",
         phase=1,
-        locale_file="/locales/kn.json?v=14",
+        locale_file="/locales/kn.json?v=18",
         lexicon_file="kn.json",
         stt_provider="sarvam",
         stt_model="saaras:v4",
@@ -209,8 +219,10 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
             "offline_stt": "unsupported",
         },
         verification_status="beta",
-        notes="UI & NLU lexicon complete; awaits native reviewer sign-off.",
+        notes="UI & NLU lexicon complete; awaits native reviewer sign-off. ElevenLabs Scribe STT disabled (live test produced wrong Tamil script for kn-IN).",
         aliases=("kn",),
+        elevenlabs_stt_code="kan",
+        elevenlabs_stt_verified=False,
     ),
     LanguageEntry(
         code="ml-IN",
@@ -221,7 +233,7 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         script="Malayalam",
         direction="ltr",
         phase=1,
-        locale_file="/locales/ml.json?v=14",
+        locale_file="/locales/ml.json?v=18",
         lexicon_file="ml.json",
         stt_provider="sarvam",
         stt_model="saaras:v4",
@@ -243,6 +255,8 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         verification_status="beta",
         notes="UI & NLU lexicon complete; uses verified cross-lingual bulbul:v4-flash compatible persona kavya_hi_conversational.",
         aliases=("ml",),
+        elevenlabs_stt_code="mal",
+        elevenlabs_stt_verified=False,
     ),
     LanguageEntry(
         code="mr-IN",
@@ -253,7 +267,7 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         script="Devanagari",
         direction="ltr",
         phase=1,
-        locale_file="/locales/mr.json?v=14",
+        locale_file="/locales/mr.json?v=18",
         lexicon_file="mr.json",
         stt_provider="sarvam",
         stt_model="saaras:v4",
@@ -275,6 +289,8 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         verification_status="beta",
         notes="Shares self-hosted Devanagari fonts; awaits native reviewer sign-off.",
         aliases=("mr",),
+        elevenlabs_stt_code="mar",
+        elevenlabs_stt_verified=True,
     ),
     LanguageEntry(
         code="od-IN",
@@ -285,7 +301,7 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         script="Odia",
         direction="ltr",
         phase=1,
-        locale_file="/locales/od.json?v=14",
+        locale_file="/locales/od.json?v=18",
         lexicon_file="od.json",
         stt_provider="sarvam",
         stt_model="saaras:v4",
@@ -307,6 +323,8 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         verification_status="beta",
         notes="Canonical Sarvam REST code od-IN; browser Intl/Speech & realtime map to or-IN; uses verified compatible persona roopa_bn_conversational.",
         aliases=("or-IN", "or", "od"),
+        elevenlabs_stt_code="ori",
+        elevenlabs_stt_verified=True,
     ),
     LanguageEntry(
         code="pa-IN",
@@ -317,7 +335,7 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         script="Gurmukhi",
         direction="ltr",
         phase=1,
-        locale_file="/locales/pa.json?v=14",
+        locale_file="/locales/pa.json?v=18",
         lexicon_file="pa.json",
         stt_provider="sarvam",
         stt_model="saaras:v4",
@@ -339,6 +357,8 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         verification_status="beta",
         notes="Gurmukhi script UI & NLU lexicon complete; awaits native reviewer sign-off.",
         aliases=("pa",),
+        elevenlabs_stt_code="pan",
+        elevenlabs_stt_verified=True,
     ),
     LanguageEntry(
         code="ta-IN",
@@ -349,7 +369,7 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         script="Tamil",
         direction="ltr",
         phase=1,
-        locale_file="/locales/ta.json?v=14",
+        locale_file="/locales/ta.json?v=18",
         lexicon_file="ta.json",
         stt_provider="sarvam",
         stt_model="saaras:v4",
@@ -371,6 +391,8 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         verification_status="verified",
         notes="Tamil & Tanglish NLU with case-suffix stripping verified.",
         aliases=("ta",),
+        elevenlabs_stt_code="tam",
+        elevenlabs_stt_verified=True,
     ),
     LanguageEntry(
         code="te-IN",
@@ -381,7 +403,7 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         script="Telugu",
         direction="ltr",
         phase=1,
-        locale_file="/locales/te.json?v=14",
+        locale_file="/locales/te.json?v=18",
         lexicon_file="te.json",
         stt_provider="sarvam",
         stt_model="saaras:v4",
@@ -403,6 +425,8 @@ LANGUAGE_REGISTRY: tuple[LanguageEntry, ...] = (
         verification_status="beta",
         notes="UI & NLU lexicon complete; awaits native reviewer sign-off.",
         aliases=("te",),
+        elevenlabs_stt_code="tel",
+        elevenlabs_stt_verified=True,
     ),
     # ---------------- Phase 2: 12 Candidate Saaras v4 Languages ----------------
     LanguageEntry(
@@ -858,6 +882,36 @@ def get_stt_supported_codes() -> tuple[str, ...]:
     )
 
 
+def get_elevenlabs_stt_code(code: str | None) -> str | None:
+    """Return verified ISO-639-3 code for ElevenLabs Scribe STT, or None if unverified."""
+    if not code or not isinstance(code, str):
+        return None
+    entry = get_language_entry(code)
+    if entry and entry.elevenlabs_stt_verified and entry.elevenlabs_stt_code:
+        return entry.elevenlabs_stt_code
+    return None
+
+
+def get_elevenlabs_stt_supported_codes() -> tuple[str, ...]:
+    """Return canonical BCP-47 language codes verified for ElevenLabs Scribe STT fallback."""
+    return tuple(
+        e.code
+        for e in LANGUAGE_REGISTRY
+        if e.elevenlabs_stt_verified and e.elevenlabs_stt_code
+    )
+
+
+def map_iso639_3_to_bcp47(iso_code: str | None) -> str | None:
+    """Map an ISO-639-3 code returned by ElevenLabs Scribe back to KHATA BCP-47 code."""
+    if not iso_code or not isinstance(iso_code, str):
+        return None
+    cleaned = iso_code.strip().lower()
+    for entry in LANGUAGE_REGISTRY:
+        if entry.elevenlabs_stt_code and entry.elevenlabs_stt_code.lower() == cleaned:
+            return entry.code
+    return None
+
+
 def get_tts_supported_codes(provider: str | None = None) -> tuple[str, ...]:
     """Return language codes supported for TTS (optionally filtered by provider)."""
     if provider == "elevenlabs":
@@ -1001,6 +1055,8 @@ def build_language_catalogue() -> list[dict[str, Any]]:
                     "rest_code": entry.stt_rest_code,
                     "realtime_code": entry.stt_realtime_code,
                     "configured": sarvam_ready,
+                    "elevenlabs_stt_verified": entry.elevenlabs_stt_verified,
+                    "elevenlabs_stt_code": entry.elevenlabs_stt_code,
                 },
                 "tts": {
                     "provider": active_tts_provider,

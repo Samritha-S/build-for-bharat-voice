@@ -41,6 +41,12 @@ from app.security import (
 from app.services.customers import list_customer_candidates
 from app.services.deliveries import list_deliveries
 from app.services.intelligence import get_business_overview
+from app.services.inventory import (
+    convert_to_base_quantity,
+    list_inventory,
+    normalize_unit,
+    resolve_inventory_item,
+)
 from app.services.ledger import (
     get_customer_balance,
     get_customer_last_entry_at,
@@ -58,7 +64,7 @@ from app.services.voice import (
     get_voice_provider_status,
     list_shop_vocabulary,
     open_tts_stream,
-    transcribe_audio_with_sarvam,
+    transcribe_audio,
 )
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -215,7 +221,7 @@ async def post_transcribe_voice(
         except ValueError:
             parsed_diag = None
 
-    result = await transcribe_audio_with_sarvam(
+    result = await transcribe_audio(
         audio_bytes=audio_bytes,
         content_type=file.content_type,
         filename=file.filename,
@@ -380,6 +386,104 @@ def interpret_voice(
                     }
                 elif biz.intent == "QUERY_ATTENTION":
                     biz_result = get_business_overview(conn, shop_id=auth.shop_id)
+                elif biz.intent == "INVENTORY_CREATE":
+                    b = biz.data.get("brand")
+                    p = biz.data.get("product_name") or ""
+                    label = " ".join(part for part in (b, p) if part).strip()
+                    pkg = biz.data.get("package_size")
+                    unit = str(biz.data.get("base_unit") or "packet")
+                    init_q = float(biz.data.get("initial_quantity") or 0.0)
+                    unit_pl = f"{unit}s" if init_q != 1 and not unit.endswith("s") else unit
+                    pkg_part = f", {pkg} {unit}s" if pkg else f", {unit}s"
+                    biz.data["parchi_summary"] = (
+                        f"{label}{pkg_part}, {init_q:g} {unit_pl} in stock. Should I save this?"
+                    )
+                elif biz.intent in {"INVENTORY_RECEIVE", "INVENTORY_SELL"}:
+                    q_item = str(biz.data.get("item_query") or "").strip()
+                    if not q_item:
+                        all_inv = list_inventory(conn, shop_id=auth.shop_id).get("items", [])
+                        if all_inv:
+                            match_status = "ambiguous"
+                            matched_item = None
+                            cands = all_inv[:5]
+                        else:
+                            match_status = "none"
+                            matched_item = None
+                            cands = []
+                    else:
+                        match_status, matched_item, cands = resolve_inventory_item(
+                            conn, auth.shop_id, q_item
+                        )
+                    biz.data["item_status"] = match_status
+                    if match_status == "none":
+                        biz.missing = ["item_not_found"]
+                    elif match_status == "ambiguous":
+                        biz.missing = ["item_disambiguation"]
+                        biz.data["candidates"] = [
+                            {
+                                "id": c["id"],
+                                "product_name": c["product_name"],
+                                "brand": c["brand"],
+                                "variant": c["variant"],
+                                "current_quantity": c["current_quantity"],
+                                "unit": c["unit"],
+                            }
+                            for c in cands
+                        ]
+                    elif matched_item is not None:
+                        biz.data["item_id"] = matched_item["id"]
+                        biz.data["matched_item"] = {
+                            "id": matched_item["id"],
+                            "product_name": matched_item["product_name"],
+                            "brand": matched_item["brand"],
+                            "variant": matched_item["variant"],
+                            "base_unit": matched_item["base_unit"],
+                            "current_quantity": matched_item["current_quantity"],
+                            "unit": matched_item["unit"],
+                        }
+                        qty = float(biz.data.get("quantity") or 0.0)
+                        req_unit = biz.data.get("unit") or matched_item["base_unit"]
+                        exp_conv = biz.data.get("conversion_factor")
+                        base_qty, factor, needs_conv = convert_to_base_quantity(
+                            matched_item,
+                            qty,
+                            req_unit,
+                            explicit_conversion=float(exp_conv) if exp_conv else None,
+                        )
+                        if needs_conv:
+                            biz.missing = ["conversion_factor"]
+                            biz.data["needs_conversion"] = True
+                            biz.data["requested_unit"] = normalize_unit(req_unit)
+                            biz.data["base_unit"] = matched_item["base_unit"]
+                        else:
+                            biz.data["needs_conversion"] = False
+                            biz.data["converted_quantity"] = base_qty
+                            biz.data["conversion_applied"] = factor
+                            biz.data["base_unit"] = matched_item["base_unit"]
+                            curr = float(matched_item["current_quantity"])
+                            proj = (
+                                round(curr + base_qty, 3)
+                                if biz.intent == "INVENTORY_RECEIVE"
+                                else round(curr - base_qty, 3)
+                            )
+                            biz.data["projected_quantity"] = proj
+                elif biz.intent == "INVENTORY_QUERY":
+                    q_item = str(biz.data.get("item_query") or "")
+                    match_status, matched_item, cands = resolve_inventory_item(
+                        conn, auth.shop_id, q_item
+                    )
+                    if match_status == "ambiguous":
+                        biz.missing = ["item_disambiguation"]
+                    elif match_status == "none":
+                        biz.missing = ["item_not_found"]
+                    biz_result = {
+                        "status": match_status,
+                        "item": matched_item,
+                        "candidates": cands,
+                        "item_query": q_item,
+                    }
+                elif biz.intent == "INVENTORY_LOW_STOCK":
+                    biz_result = list_inventory(conn, shop_id=auth.shop_id, low_stock_only=True)
 
                 logger.info(
                     "Interpreted utterance: shop_id=%s intent=%s confidence=%.2f text_len=%d",

@@ -378,6 +378,25 @@ export async function approveDeliveryDiscrepancy(deliveryId, notes = null) {
   });
 }
 
+export async function fetchInventory({ lowStockOnly = false } = {}) {
+  const qs = lowStockOnly ? "?low_stock_only=true" : "";
+  return requestJson(`/api/inventory${qs}`, { method: "GET" });
+}
+
+export async function createInventoryItem(payload) {
+  return requestJson("/api/inventory/items", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createStockMovement(payload) {
+  return requestJson("/api/inventory/movements", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function fetchSecurityStatus() {
   return requestJson("/api/security/status", { method: "GET" });
 }
@@ -647,7 +666,15 @@ export async function fetchVoiceSpeechBlob({
       const messageKey = ERROR_CODE_TO_KEY[code] || "err_tts_unavailable";
       throw new ApiError(messageKey, response.status, code, data?.error?.message || "");
     }
-    return await response.blob();
+    return {
+      blob: await response.blob(),
+      meta: {
+        provider: response.headers.get("X-Voice-Provider") || provider || "sarvam",
+        model: response.headers.get("X-Voice-Model") || "",
+        speaker: response.headers.get("X-Voice-Speaker") || "",
+        mediaType: response.headers.get("Content-Type") || "audio/mpeg",
+      },
+    };
   } catch (err) {
     if (err instanceof ApiError) throw err;
     throw new ApiError("err_tts_unavailable", 0, "tts_unavailable", err?.message || "");

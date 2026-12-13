@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from app.security import AuthContext, is_owner_role
 from app.services.audit import add_security_notification, append_audit_event
 from app.services.customers import utc_now_iso
+from app.services.inventory import apply_confirmed_delivery_to_inventory
 from app.services.owner_lock import assert_owner_step_up, ensure_shop_security_settings
 from app.services.promises import create_commitment
 from app.services.suppliers import get_or_create_supplier
@@ -239,7 +240,12 @@ def create_delivery_audit(
             actor_username=auth.username,
         )
 
-    return get_delivery(conn, delivery_id, shop_id=shop_id) or {}, True
+    saved_delivery = get_delivery(conn, delivery_id, shop_id=shop_id) or {}
+    if approval_status == "confirmed":
+        apply_confirmed_delivery_to_inventory(
+            conn, shop_id=shop_id, delivery=saved_delivery, auth=auth
+        )
+    return saved_delivery, True
 
 
 def approve_delivery_discrepancy(
@@ -285,7 +291,11 @@ def approve_delivery_discrepancy(
         auth_context=auth_ctx,
         created_at=now_str,
     )
-    return get_delivery(conn, delivery_id, shop_id=shop_id) or {}
+    updated_delivery = get_delivery(conn, delivery_id, shop_id=shop_id) or {}
+    apply_confirmed_delivery_to_inventory(
+        conn, shop_id=shop_id, delivery=updated_delivery, auth=auth
+    )
+    return updated_delivery
 
 
 def get_delivery(

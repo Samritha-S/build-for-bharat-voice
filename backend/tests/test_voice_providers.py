@@ -306,3 +306,402 @@ def test_sarvam_stt_parse_error_empty_transcript_and_diagnostics(
     assert empty_res.json()["transcript"] == ""
     assert empty_res.json()["provider_status"] == "empty_transcript"
 
+
+def test_central_stt_routing_sarvam_primary_skips_elevenlabs(
+    voice_env: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = create_app()
+    tc = _register(app)
+    called_urls: list[str] = []
+
+    async def _fake_post(self, url, *, headers=None, data=None, files=None):
+        called_urls.append(str(url))
+        return httpx.Response(
+            200,
+            json={
+                "request_id": "sarvam-ok-1",
+                "transcript": "Ramesh 200 credit",
+                "language_code": "en-IN",
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _fake_post)
+    res = tc.post(
+        "/api/voice/transcribe",
+        files={"file": ("cmd.wav", _make_wav_bytes(), "audio/wav")},
+        data={"language": "en-IN", "mode": "transcribe"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["provider"] == "sarvam"
+    assert body["model"] == "saaras:v4"
+    assert body["fallback_used"] is False
+    assert body["fallback_reason"] is None
+    assert called_urls == ["https://api.sarvam.ai/speech-to-text"]
+
+
+def test_central_stt_routing_elevenlabs_fallback_and_unverified_guard(
+    voice_env: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = create_app()
+    tc = _register(app)
+    calls: list[dict] = []
+
+    async def _fallback_post(self, url, *, headers=None, data=None, files=None):
+        u = str(url)
+        calls.append({"url": u, "headers": dict(headers or {}), "data": dict(data or {})})
+        if "sarvam" in u:
+            # First call returns empty transcript; later call simulates timeout
+            if len([c for c in calls if "sarvam" in c["url"]]) == 1:
+                return httpx.Response(200, json={"request_id": "s-empty", "transcript": "", "language_code": "en-IN"})
+            if data.get("language_code") == "kn-IN":
+                return httpx.Response(200, json={"request_id": "s-kn-empty", "transcript": "", "language_code": "kn-IN"})
+            raise httpx.ReadTimeout("Sarvam timeout")
+        return httpx.Response(
+            200,
+            json={
+                "transcription_id": "el-fb-1",
+                "language_code": "hin" if data.get("language_code") == "hin" else "eng",
+                "language_probability": 0.93,
+                "text": "Ramesh ko 200 udhaar" if data.get("language_code") == "hin" else "Ramesh 200 credit",
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _fallback_post)
+
+    # 1. Sarvam empty on verified en-IN -> falls back to ElevenLabs Scribe v2
+    r_en = tc.post(
+        "/api/voice/transcribe",
+        files={"file": ("cmd.wav", _make_wav_bytes(), "audio/wav")},
+        data={"language": "en-IN", "mode": "transcribe"},
+    )
+    assert r_en.status_code == 200
+    b_en = r_en.json()
+    assert b_en["provider"] == "elevenlabs"
+    assert b_en["model"] == "scribe_v2"
+    assert b_en["fallback_used"] is True
+    assert b_en["fallback_reason"] == "sarvam_empty_transcript"
+    assert b_en["detected_language"] == "en-IN"
+    assert b_en["transcript"] == "Ramesh 200 credit"
+    assert calls[-1]["data"]["model_id"] == "scribe_v2"
+    assert calls[-1]["data"]["language_code"] == "eng"
+    assert calls[-1]["headers"]["xi-api-key"] == "example-eleven-placeholder-key"
+
+    # 2. Sarvam empty on unverified kn-IN -> does NOT call ElevenLabs Scribe
+    el_before = len([c for c in calls if "elevenlabs" in c["url"]])
+    r_kn = tc.post(
+        "/api/voice/transcribe",
+        files={"file": ("cmd.wav", _make_wav_bytes(), "audio/wav")},
+        data={"language": "kn-IN", "mode": "transcribe"},
+    )
+    assert r_kn.status_code == 200
+    assert r_kn.json()["provider"] == "sarvam"
+    assert r_kn.json()["fallback_used"] is False
+    assert r_kn.json()["transcript"] == ""
+    assert len([c for c in calls if "elevenlabs" in c["url"]]) == el_before
+
+    # 3. Sarvam timeout on verified hi-IN -> falls back to ElevenLabs Scribe v2 and maps 'hin' -> 'hi-IN'
+    r_hi = tc.post(
+        "/api/voice/transcribe",
+        files={"file": ("cmd.wav", _make_wav_bytes(), "audio/wav")},
+        data={"language": "hi-IN", "mode": "transcribe"},
+    )
+    assert r_hi.status_code == 200
+    b_hi = r_hi.json()
+    assert b_hi["provider"] == "elevenlabs"
+    assert b_hi["detected_language"] == "hi-IN"
+    assert b_hi["fallback_used"] is True
+    assert b_hi["fallback_reason"] == "stt_timeout"
+    assert b_hi["transcript"] == "Ramesh ko 200 udhaar"
+
+
+@pytest.mark.parametrize(
+    ("language", "mode", "sarvam_lang", "transcript"),
+    [
+        ("en-IN", "transcribe", "en-IN", "Ramesh two hundred credit."),
+        ("hi-IN", "transcribe", "hi-IN", "Ramesh ko do sau rupaye udhaar."),
+        ("unknown", "codemix", "en-IN", "Ramesh 200 credit."),
+        ("hi-IN", "codemix", "hi-IN", "Ramesh ko do sau credit."),
+    ],
+)
+def test_end_to_end_voice_transcribe_to_interpret_without_mutation(
+    voice_env: str,
+    monkeypatch: pytest.MonkeyPatch,
+    language: str,
+    mode: str,
+    sarvam_lang: str,
+    transcript: str,
+) -> None:
+    app = create_app()
+    tc = _register(app)
+
+    # Ensure shop starts with zero customers/entries
+    assert tc.get("/api/customers").json()["customers"] == []
+
+    async def _fake_post(self, url, *, headers=None, data=None, files=None):
+        return httpx.Response(
+            200,
+            json={
+                "request_id": "e2e-stt",
+                "transcript": transcript,
+                "language_code": sarvam_lang,
+                "language_probability": 0.97,
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _fake_post)
+
+    stt_res = tc.post(
+        "/api/voice/transcribe",
+        files={"file": ("cmd.wav", _make_wav_bytes(duration_seconds=1.1, sample_rate=16000), "audio/wav")},
+        data={"language": language, "mode": mode},
+    )
+    assert stt_res.status_code == 200
+    stt_body = stt_res.json()
+    assert stt_body["transcript"] == transcript
+
+    interp_lang = stt_body["detected_language"] if stt_body["detected_language"] != "unknown" else "en-IN"
+    interp_res = tc.post(
+        "/api/voice/interpret",
+        json={
+            "text": stt_body["transcript"],
+            "language": interp_lang,
+            "languages_to_try": [interp_lang, "en-IN", "hi-IN"],
+            "expecting": "command",
+        },
+    )
+    assert interp_res.status_code == 200
+    interp_body = interp_res.json()
+    assert interp_body["intent"] == "ADD_CREDIT"
+    assert interp_body["slots"]["type"] == "credit"
+    assert interp_body["slots"]["amount"] == 200
+    assert interp_body["slots"]["name"] == "Ramesh"
+
+    # Interpreting voice must never auto-create ledger records
+    assert tc.get("/api/customers").json()["customers"] == []
+
+
+def test_tts_provider_independent_of_stt_and_checks_voice_configuration(
+    voice_env: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = create_app()
+    tc = _register(app)
+
+    status_body = tc.get("/api/voice/providers").json()["providers"]
+    assert status_body["stt_provider"] == "sarvam"
+    assert status_body["stt_fallback_provider"] == "elevenlabs"
+    assert status_body["stt_fallback_configured"] is True
+    assert set(status_body["stt_fallback_supported_languages"]) == {
+        "en-IN", "hi-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN"
+    }
+
+    # Unconfigured ElevenLabs voice for Kannada (kn-IN) must return 400 rather than forcing a Hindi/English voice
+    bad_el = tc.post(
+        "/api/voice/speak",
+        json={"text": "ಉಳಿಸಲಾಗಿದೆ.", "language": "kn-IN", "provider": "elevenlabs"},
+    )
+    assert bad_el.status_code == 400
+    assert bad_el.json()["error"]["code"] == "tts_language_unsupported"
+
+
+def _make_padded_faint_wav(sample_rate: int = 16000) -> bytes:
+    import math
+    import struct
+
+    lead = [0] * int(sample_rate * 1.8)
+    tone = [int(0.03 * 32767 * math.sin(2 * math.pi * 440.0 * i / sample_rate)) for i in range(int(sample_rate * 0.6))]
+    trail = [0] * int(sample_rate * 1.8)
+    samples = lead + tone + trail
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+    return buf.getvalue()
+
+
+def test_enhance_wav_for_stt_and_sarvam_enhanced_retry(
+    voice_env: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.voice.stt import enhance_wav_for_stt
+
+    padded_wav = _make_padded_faint_wav()
+    enhanced_pack = enhance_wav_for_stt(padded_wav)
+    assert enhanced_pack is not None
+    enh_wav, metrics = enhanced_pack
+    assert metrics["enh_dur"] < metrics["orig_dur"]
+    assert metrics["enh_rms"] > metrics["orig_rms"]
+    assert metrics["enh_silence"] < metrics["orig_silence"]
+    assert len(enh_wav) > 44
+
+    app = create_app()
+    tc = _register(app)
+    seen: list[str] = []
+
+    async def _retry_post(self, url, *, headers=None, data=None, files=None):
+        seen.append(str(url))
+        # First Sarvam call gets raw padded WAV -> empty transcript; second Sarvam call gets enhanced.wav -> success
+        if len(seen) == 1:
+            return httpx.Response(200, json={"request_id": "s-raw", "transcript": "", "language_code": "unknown"})
+        return httpx.Response(
+            200,
+            json={"request_id": "s-enh", "transcript": "Ramesh 200 credit.", "language_code": "en-IN"},
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _retry_post)
+    res = tc.post(
+        "/api/voice/transcribe",
+        files={"file": ("raw.wav", padded_wav, "audio/wav")},
+        data={"language": "unknown", "mode": "transcribe"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["provider"] == "sarvam"
+    assert body["fallback_used"] is False
+    assert body["fallback_reason"] == "sarvam_enhanced_retry"
+    assert body["transcript"] == "Ramesh 200 credit."
+    assert len(seen) == 2
+
+
+def test_elevenlabs_scribe_suppresses_audio_event_tags(
+    voice_env: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = create_app()
+    tc = _register(app)
+    captured_el_data: list[dict] = []
+
+    async def _tag_post(self, url, *, headers=None, data=None, files=None):
+        u = str(url)
+        if "sarvam" in u:
+            return httpx.Response(200, json={"request_id": "s-e", "transcript": "", "language_code": "en-IN"})
+        captured_el_data.append(dict(data or {}))
+        return httpx.Response(
+            200,
+            json={
+                "transcription_id": "el-tag",
+                "language_code": "eng",
+                "language_probability": 0.4,
+                "text": "(background noise)",
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _tag_post)
+    res = tc.post(
+        "/api/voice/transcribe",
+        files={"file": ("cmd.wav", _make_wav_bytes(duration_seconds=1.0), "audio/wav")},
+        data={"language": "en-IN", "mode": "transcribe"},
+    )
+    assert res.status_code == 200
+    assert captured_el_data and captured_el_data[0].get("tag_audio_events") == "false"
+    assert res.json()["transcript"] == ""
+    assert res.json()["provider_status"] == "empty_transcript"
+
+
+def test_sarvam_empty_tts_stream_rejected_and_falls_back_to_elevenlabs(
+    voice_env: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = create_app()
+    tc = _register(app)
+
+    class _StreamCM:
+        def __init__(self, status_code: int, body: bytes, content_type: str = "audio/mpeg"):
+            self._resp = httpx.Response(status_code, content=body, headers={"Content-Type": content_type})
+            self._body = body
+
+        async def __aenter__(self):
+            class _R:
+                def __init__(self, status_code: int, body: bytes, ct: str):
+                    self.status_code = status_code
+                    self.headers = {"content-type": ct}
+                    self._body = body
+
+                async def aiter_bytes(self, chunk_size: int = 4096):
+                    if self._body:
+                        yield self._body
+
+                async def aread(self):
+                    return self._body
+
+            return _R(self._resp.status_code, self._body, self._resp.headers["content-type"])
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    def _mock_stream(self, method, url, **kwargs):
+        if "sarvam" in str(url):
+            return _StreamCM(200, b"")  # Empty stream bug!
+        return _StreamCM(200, b"ID3-EL-MP3-OK")
+
+    monkeypatch.setattr(httpx.AsyncClient, "stream", _mock_stream)
+
+    # Explicit sarvam must reject 0-byte audio with 502 instead of HTTP 200
+    r_sarvam = tc.post(
+        "/api/voice/speak",
+        json={"text": "Ramesh owes 200 rupees.", "language": "en-IN", "provider": "sarvam"},
+    )
+    assert r_sarvam.status_code == 502
+    assert r_sarvam.json()["error"]["code"] == "tts_unavailable"
+
+    # Auto mode must fall back to ElevenLabs when Sarvam yields 0 bytes
+    r_auto = tc.post(
+        "/api/voice/speak",
+        json={"text": "Ramesh owes 200 rupees.", "language": "en-IN", "provider": "auto"},
+    )
+    assert r_auto.status_code == 200
+    assert r_auto.headers.get("X-Voice-Provider") == "elevenlabs"
+    assert r_auto.content == b"ID3-EL-MP3-OK"
+
+
+def test_sarvam_empty_transcript_retries_unknown_codemix_before_elevenlabs(
+    voice_env: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import math
+    import struct
+
+    app = create_app()
+    tc = _register(app)
+    calls: list[dict] = []
+
+    buf = io.BytesIO()
+    sr = 16000
+    samples = [int(0.45 * 32767 * math.sin(2 * math.pi * 440.0 * i / sr)) for i in range(int(sr * 1.2))]
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+    loud_wav = buf.getvalue()
+
+    async def _post(self, url, *, headers=None, data=None, files=None):
+        calls.append({"url": str(url), "data": dict(data or {})})
+        if len(calls) == 1:
+            return httpx.Response(200, json={"request_id": "s-1", "transcript": "", "language_code": "en-IN"})
+        return httpx.Response(
+            200,
+            json={"request_id": "s-2", "transcript": "Ramesh 200 credit.", "language_code": "en-IN"},
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _post)
+    res = tc.post(
+        "/api/voice/transcribe",
+        files={"file": ("cmd.wav", loud_wav, "audio/wav")},
+        data={"language": "en-IN", "mode": "transcribe"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["transcript"] == "Ramesh 200 credit."
+    assert body["provider"] == "sarvam"
+    assert body["fallback_used"] is False
+    assert body["fallback_reason"] == "sarvam_codemix_retry"
+    assert len(calls) == 2
+    assert calls[1]["data"]["language_code"] == "unknown"
+    assert calls[1]["data"]["mode"] == "codemix"
+

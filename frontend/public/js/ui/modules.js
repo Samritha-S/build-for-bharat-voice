@@ -31,6 +31,7 @@ import {
   openDeliveryDetail,
   openPromiseDetail,
   setActiveSection,
+  setInventoryFilter,
   setLostSalesPeriod,
   setPromiseFilter,
   subscribe,
@@ -898,6 +899,100 @@ function renderDeliveries(root, st) {
   root.replaceChildren(wrap);
 }
 
+function renderInventory(root, st) {
+  const wrap = el("section", "biz-section");
+  const header = el("div", "biz-header-row");
+  header.appendChild(el("h2", "ledger-total-label", t("inv_title")));
+  wrap.appendChild(header);
+
+  wrap.appendChild(el("p", "biz-meta-line", t("inv_voice_hint")));
+
+  const filters = el("div", "biz-filter-bar");
+  [
+    [false, t("inv_filter_all")],
+    [true, t("inv_filter_low")],
+  ].forEach(([val, label]) => {
+    const btn = el(
+      "button",
+      Boolean(st.inventoryLowStockOnly) === val ? "biz-filter-btn is-active" : "biz-filter-btn",
+      label
+    );
+    btn.type = "button";
+    btn.addEventListener("click", () => setInventoryFilter(val));
+    filters.appendChild(btn);
+  });
+  wrap.appendChild(filters);
+
+  const items = st.inventoryData?.items || [];
+  if (items.length === 0) {
+    wrap.appendChild(el("p", "biz-empty", t("inv_empty")));
+  } else {
+    const list = el("div", "biz-list");
+    items.forEach((it) => {
+      const row = el("article", "biz-detail-card");
+      const topRow = el("div", "biz-header-row");
+      const titleParts = [it.brand, it.product_name, it.variant].filter(Boolean).join(" ");
+      topRow.appendChild(el("strong", "biz-row-title", titleParts || it.product_name));
+      const qtyLabel = `${formatQuantity(it.current_quantity)} ${localizeUnit(it.unit || it.base_unit)}`;
+      const badge = el(
+        "span",
+        it.is_low_stock ? "biz-badge biz-badge--overdue" : "biz-badge biz-badge--fulfilled",
+        it.is_low_stock ? `${qtyLabel} · ${t("inv_low_badge")}` : qtyLabel
+      );
+      topRow.appendChild(badge);
+      row.appendChild(topRow);
+
+      if (it.expected_incoming && it.expected_incoming.count > 0) {
+        row.appendChild(
+          el(
+            "p",
+            "biz-meta-line",
+            t("inv_expected_incoming", {
+              qty: formatNumber(it.expected_incoming.quantity || 0),
+              unit: localizeUnit(it.expected_incoming.unit || it.base_unit),
+            })
+          )
+        );
+      }
+      if (it.restock_suggestion && it.restock_suggestion.suggested_restock) {
+        row.appendChild(
+          el(
+            "p",
+            "biz-meta-line",
+            t("inv_restock_hint", {
+              customers: formatNumber(it.restock_suggestion.missed_customers_30d || 1),
+            })
+          )
+        );
+      }
+      list.appendChild(row);
+    });
+    wrap.appendChild(list);
+  }
+
+  const movs = st.inventoryData?.recent_movements || [];
+  if (movs.length > 0) {
+    const histBlock = el("div", "biz-block");
+    histBlock.appendChild(el("h3", "biz-subheading", t("inv_recent_movements")));
+    movs.slice(0, 8).forEach((m) => {
+      const r = el("div", "biz-history-row");
+      const sign = m.quantity_delta > 0 ? `+${formatQuantity(m.quantity_delta)}` : formatQuantity(m.quantity_delta);
+      r.appendChild(
+        el(
+          "span",
+          "biz-history-text",
+          `${m.movement_type.replace(/_/g, " ")}: ${sign} ${localizeUnit(m.base_unit)}${m.note ? ` — ${m.note}` : ""}`
+        )
+      );
+      r.appendChild(el("span", "biz-history-date", formatShortDate(m.created_at)));
+      histBlock.appendChild(r);
+    });
+    wrap.appendChild(histBlock);
+  }
+
+  root.replaceChildren(wrap);
+}
+
 function computeModulesSignature(st) {
   if (st.activeSection === "khata") {
     return `khata:${st.language}`;
@@ -933,6 +1028,14 @@ function computeModulesSignature(st) {
       st.activeDeliveryDetail,
       st.deliveriesData,
       Boolean(st.securitySummary?.is_owner),
+    ]);
+  }
+  if (st.activeSection === "inventory") {
+    return JSON.stringify([
+      "inventory",
+      st.language,
+      st.inventoryLowStockOnly,
+      st.inventoryData,
     ]);
   }
   if (st.activeSection === "security") {
@@ -980,6 +1083,8 @@ export function initModulesUI() {
       renderLostSales(modRoot, st);
     } else if (st.activeSection === "deliveries") {
       renderDeliveries(modRoot, st);
+    } else if (st.activeSection === "inventory") {
+      renderInventory(modRoot, st);
     } else if (st.activeSection === "security") {
       renderSecuritySection(modRoot, st);
     }

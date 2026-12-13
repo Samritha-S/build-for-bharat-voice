@@ -23,6 +23,7 @@ from app.routes import (
     deliveries,
     demo,
     entries,
+    inventory,
     lost_sales,
     overview,
     promises,
@@ -266,6 +267,7 @@ def create_app() -> FastAPI:
     application.include_router(promises.router)
     application.include_router(lost_sales.router)
     application.include_router(deliveries.router)
+    application.include_router(inventory.router)
     application.include_router(overview.router)
     application.include_router(security.router)
     application.include_router(audit.router)

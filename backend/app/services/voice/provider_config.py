@@ -10,6 +10,7 @@ from app.config import (
     get_elevenlabs_api_key,
     get_elevenlabs_model_id,
     get_elevenlabs_output_format,
+    get_elevenlabs_stt_model,
     get_max_voice_audio_bytes,
     get_max_voice_duration_seconds,
     get_sarvam_api_key,
@@ -17,11 +18,13 @@ from app.config import (
     get_sarvam_stt_model,
     get_sarvam_tts_codec,
     get_sarvam_tts_model,
+    get_stt_fallback_enabled,
     get_tts_provider,
 )
 from app.languages import (
     SARVAM_STT_MODES,
     build_language_catalogue,
+    get_elevenlabs_stt_supported_codes,
     get_stt_supported_codes,
     get_tts_supported_codes,
 )
@@ -88,6 +91,25 @@ def get_voice_provider_status() -> dict[str, Any]:
         "stt_configured": sarvam_ready,
         "stt_model": get_sarvam_stt_model(),
         "stt_supported_languages": list(get_stt_supported_codes()),
+        "stt_fallback_provider": "elevenlabs",
+        "stt_fallback_configured": eleven_ready and get_stt_fallback_enabled(),
+        "stt_fallback_model": get_elevenlabs_stt_model(),
+        "stt_fallback_supported_languages": list(get_elevenlabs_stt_supported_codes()),
+        "stt_providers": {
+            "sarvam": {
+                "configured": sarvam_ready,
+                "primary": True,
+                "model": get_sarvam_stt_model(),
+                "supported_languages": list(get_stt_supported_codes()),
+            },
+            "elevenlabs": {
+                "configured": eleven_ready and get_stt_fallback_enabled(),
+                "primary": False,
+                "fallback": True,
+                "model": get_elevenlabs_stt_model(),
+                "supported_languages": list(get_elevenlabs_stt_supported_codes()),
+            },
+        },
         "default_mode": get_sarvam_default_mode(),
         "supported_modes": list(SARVAM_MODES),
         "max_duration_seconds": get_max_voice_duration_seconds(),
@@ -243,8 +265,12 @@ def collect_shop_keyterms(
         SELECT DISTINCT product_name FROM missed_demand_events WHERE shop_id = ?
         UNION
         SELECT DISTINCT item_name FROM commitments WHERE shop_id = ? AND item_name IS NOT NULL
+        UNION
+        SELECT DISTINCT product_name FROM inventory_items WHERE shop_id = ?
+        UNION
+        SELECT DISTINCT brand FROM inventory_items WHERE shop_id = ? AND brand IS NOT NULL
         """,
-        (shop_id, shop_id, shop_id, shop_id),
+        (shop_id, shop_id, shop_id, shop_id, shop_id, shop_id),
     ).fetchall()
 
     for r in rows:
