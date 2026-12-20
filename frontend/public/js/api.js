@@ -4,10 +4,10 @@
  * - The ONLY module that calls `fetch`.
  * - Centralizes API_BASE_URL (same-origin by default) and enforces HTTPS against mixed content.
  * - Keeps CSRF token strictly in memory (never in localStorage/sessionStorage).
- * - Enforces a 10-second timeout on every request and handles 401 session expiry uniformly.
+ * - Enforces a 20-second timeout on every request and handles 401 session expiry uniformly.
  */
 
-const REQUEST_TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 20_000;
 
 // Central API base URL: empty string means same-origin reverse proxy (recommended).
 export const API_BASE_URL = "";

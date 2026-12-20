@@ -29,13 +29,30 @@ from app.services.seed import seed_demo_data
 
 
 def _bootstrap_serverless_db() -> None:
-    """Initialize SQLite schema in /tmp; bootstrap configured accounts and optional dev seed."""
+    """Initialize SQLite schema in /tmp; bootstrap configured accounts and demo seed."""
     db_path = get_db_path()
     init_db(db_path)
     seed_flag = os.getenv("VERCEL_SEED_ON_COLD_START", "false").strip().lower()
+    on_vercel = bool(os.getenv("VERCEL", "").strip())
     with get_db(db_path) as conn:
         ensure_bootstrap_accounts(conn)
-        if not is_production() and seed_flag in {"1", "true", "yes", "on"}:
+        if on_vercel:
+            demo_username = os.getenv("BOOTSTRAP_SHOP_USERNAME", "demo_shop").strip() or "demo_shop"
+            demo_shop_name = os.getenv("BOOTSTRAP_SHOP_NAME", "Demo Kirana").strip() or "Demo Kirana"
+            demo_row = conn.execute(
+                "SELECT shop_id FROM users WHERE lower(username) = lower(?) LIMIT 1",
+                (demo_username,),
+            ).fetchone()
+            if demo_row is not None:
+                seed_demo_data(conn, shop_id=int(demo_row["shop_id"]), reset=False)
+            else:
+                now_str = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+                conn.execute(
+                    "INSERT OR IGNORE INTO shops (id, name, created_at) VALUES (1, ?, ?)",
+                    (demo_shop_name, now_str),
+                )
+                seed_demo_data(conn, shop_id=1, reset=False)
+        elif not is_production() and seed_flag in {"1", "true", "yes", "on"}:
             now_str = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             conn.execute(
                 "INSERT OR IGNORE INTO shops (id, name, created_at) VALUES (1, 'Demo Kirana', ?)",

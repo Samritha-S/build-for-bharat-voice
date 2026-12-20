@@ -171,6 +171,34 @@ def get_voice_template_key() -> bytes:
     return hashlib.sha256(get_audit_signing_secret() + b"::voice-id-v1").digest()
 
 
+def is_serverless_stateless_sessions() -> bool:
+    """Return True when signed cross-container sessions are enabled (e.g., Vercel)."""
+    if os.getenv("VERCEL", "").strip():
+        return True
+    return _parse_bool(os.getenv("STATELESS_SESSIONS"), default=False)
+
+
+def get_session_signing_secret() -> bytes:
+    """Return a deterministic 32-byte HMAC key shared across serverless containers."""
+    raw = os.getenv("SESSION_SIGNING_SECRET", "").strip()
+    if raw:
+        return hashlib.sha256(raw.encode("utf-8")).digest()
+    audit_raw = os.getenv("AUDIT_SIGNING_SECRET", "").strip()
+    if audit_raw:
+        return hashlib.sha256(f"{audit_raw}::session-v1".encode("utf-8")).digest()
+    if os.getenv("VERCEL", "").strip():
+        parts = [
+            os.getenv("SARVAM_API_KEY", "").strip(),
+            os.getenv("BOOTSTRAP_SHOP_PASSWORD", ""),
+            os.getenv("VERCEL_PROJECT_PRODUCTION_URL", "").strip(),
+            os.getenv("VERCEL_PROJECT_ID", "").strip(),
+        ]
+        if any(parts):
+            seed = "voice-khata-vercel-session-v1|" + "|".join(parts)
+            return hashlib.sha256(seed.encode("utf-8")).digest()
+    return hashlib.sha256(get_audit_signing_secret() + b"::session-v1").digest()
+
+
 def get_sarvam_api_key() -> str:
     """Return Sarvam AI API subscription key strictly server-side."""
     return os.getenv("SARVAM_API_KEY", "").strip()

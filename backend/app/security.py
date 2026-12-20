@@ -1,8 +1,11 @@
 """Authentication, Argon2id password hashing, session/CSRF checks, and rate limiting."""
 
+import base64
 import hashlib
 import hmac
+import json
 import math
+import os
 import re
 import secrets
 import threading
@@ -10,8 +13,15 @@ import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from app.config import get_secure_cookies, get_trust_proxy_headers
+from app.config import (
+    get_owner_step_up_ttl_seconds,
+    get_secure_cookies,
+    get_session_signing_secret,
+    get_trust_proxy_headers,
+    is_serverless_stateless_sessions,
+)
 from app.db import get_db
 from app.errors import AppError
 from argon2 import PasswordHasher
@@ -97,6 +107,95 @@ def validate_password_strength(password: str) -> str:
 def generate_session_token() -> str:
     """Generate a high-entropy opaque session identifier."""
     return secrets.token_urlsafe(32)
+
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(raw: str) -> bytes:
+    padding = "=" * (-len(raw) % 4)
+    return base64.urlsafe_b64decode((raw + padding).encode("ascii"))
+
+
+def create_signed_session_token(
+    *,
+    user_id: int,
+    shop_id: int,
+    username: str,
+    shop_name: str,
+    role: str,
+    csrf_token: str,
+    expires_at_ts: int,
+    step_up_verified_at: str | None = None,
+    step_up_method: str | None = None,
+) -> str:
+    """Create an HMAC-SHA256 signed session token usable across serverless containers."""
+    payload: dict[str, Any] = {
+        "uid": int(user_id),
+        "sid": int(shop_id),
+        "un": str(username),
+        "sn": str(shop_name),
+        "r": str(role),
+        "csrf": str(csrf_token),
+        "exp": int(expires_at_ts),
+        "su": step_up_verified_at,
+        "sum": step_up_method,
+    }
+    encoded_payload = _b64url_encode(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    signing_input = f"v1.{encoded_payload}".encode("ascii")
+    sig = hmac.new(get_session_signing_secret(), signing_input, hashlib.sha256).digest()
+    return f"v1.{encoded_payload}.{_b64url_encode(sig)}"
+
+
+def verify_signed_session_token(raw_token: str) -> dict[str, Any] | None:
+    """Verify and decode a signed v1 session token; return None on any invalid input."""
+    if not raw_token or not raw_token.startswith("v1."):
+        return None
+    parts = raw_token.split(".")
+    if len(parts) != 3 or parts[0] != "v1":
+        return None
+    encoded_payload, encoded_sig = parts[1], parts[2]
+    if not encoded_payload or not encoded_sig:
+        return None
+    signing_input = f"v1.{encoded_payload}".encode("ascii")
+    expected_sig = _b64url_encode(
+        hmac.new(get_session_signing_secret(), signing_input, hashlib.sha256).digest()
+    )
+    if not hmac.compare_digest(encoded_sig, expected_sig):
+        return None
+    try:
+        data = json.loads(_b64url_decode(encoded_payload).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    required_keys = ("uid", "sid", "un", "sn", "r", "csrf", "exp")
+    if not all(k in data for k in required_keys):
+        return None
+    try:
+        uid = int(data["uid"])
+        sid = int(data["sid"])
+        exp = int(data["exp"])
+    except (TypeError, ValueError):
+        return None
+    if uid <= 0 or sid <= 0 or exp <= int(time.time()):
+        return None
+    if not all(isinstance(data[k], str) and data[k] for k in ("un", "sn", "r", "csrf")):
+        return None
+    return {
+        "uid": uid,
+        "sid": sid,
+        "un": data["un"],
+        "sn": data["sn"],
+        "r": data["r"],
+        "csrf": data["csrf"],
+        "exp": exp,
+        "su": data.get("su") if isinstance(data.get("su"), str) else None,
+        "sum": data.get("sum") if isinstance(data.get("sum"), str) else None,
+    }
 
 
 def hash_session_token(raw_token: str) -> str:
@@ -240,7 +339,111 @@ def require_auth(request: Request) -> AuthContext:
             (token_hash,),
         ).fetchone()
 
-        if row is None or int(row["is_active"]) != 1:
+        if row is None:
+            if not is_serverless_stateless_sessions():
+                raise AppError(
+                    status_code=401,
+                    code="unauthorized",
+                    message="Authentication required.",
+                )
+            claims = verify_signed_session_token(raw_token)
+            if claims is None:
+                raise AppError(
+                    status_code=401,
+                    code="unauthorized",
+                    message="Authentication required.",
+                )
+
+            sid = claims["sid"]
+            uid = claims["uid"]
+            un = claims["un"]
+            sn = claims["sn"]
+            role = claims["r"]
+            csrf = claims["csrf"]
+            exp_str = utc_iso(datetime.fromtimestamp(claims["exp"], tz=UTC))
+            su = claims["su"]
+            su_method = claims["sum"]
+
+            existing_user = conn.execute(
+                "SELECT id, shop_id, is_active FROM users WHERE id = ? OR lower(username) = lower(?) LIMIT 1",
+                (uid, un),
+            ).fetchone()
+            if existing_user is not None:
+                if int(existing_user["is_active"]) != 1:
+                    raise AppError(
+                        status_code=401,
+                        code="unauthorized",
+                        message="Authentication required.",
+                    )
+                target_uid = int(existing_user["id"])
+                target_sid = int(existing_user["shop_id"])
+            else:
+                conn.execute(
+                    "INSERT OR IGNORE INTO shops (id, name, created_at) VALUES (?, ?, ?)",
+                    (sid, sn, now_str),
+                )
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO shop_security_settings (
+                        shop_id, owner_lock_enabled, require_staff_approval,
+                        voice_id_enabled, step_up_ttl_seconds, updated_at
+                    )
+                    VALUES (?, 1, 0, 0, ?, ?)
+                    """,
+                    (sid, get_owner_step_up_ttl_seconds(), now_str),
+                )
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO users (
+                        id, shop_id, username, password_hash, role, is_active, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, 1, ?)
+                    """,
+                    (uid, sid, un, _DUMMY_HASH, role, now_str),
+                )
+                target_uid = uid
+                target_sid = sid
+
+            demo_username = os.getenv("BOOTSTRAP_SHOP_USERNAME", "demo_shop").strip() or "demo_shop"
+            if un.lower() in {demo_username.lower(), "demo_shop"}:
+                from app.services.seed import seed_demo_data
+
+                seed_demo_data(conn, shop_id=target_sid, reset=False)
+
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO sessions (
+                    id_hash, user_id, shop_id, csrf_token,
+                    step_up_verified_at, step_up_method,
+                    created_at, expires_at, last_seen_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    token_hash,
+                    target_uid,
+                    target_sid,
+                    csrf,
+                    su,
+                    su_method,
+                    now_str,
+                    exp_str,
+                    now_str,
+                ),
+            )
+            return AuthContext(
+                session_id_hash=token_hash,
+                user_id=target_uid,
+                shop_id=target_sid,
+                username=un,
+                shop_name=sn,
+                role=role,
+                csrf_token=csrf,
+                step_up_verified_at=su,
+                step_up_method=su_method,
+            )
+
+        if int(row["is_active"]) != 1:
             raise AppError(status_code=401, code="unauthorized", message="Authentication required.")
 
         if str(row["expires_at"]) <= now_str:

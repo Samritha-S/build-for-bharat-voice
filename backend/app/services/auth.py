@@ -7,17 +7,24 @@ import secrets
 import sqlite3
 from typing import Any
 
-from app.config import get_owner_step_up_ttl_seconds, get_session_ttl_seconds
+from datetime import timedelta
+
+from app.config import (
+    get_owner_step_up_ttl_seconds,
+    get_session_ttl_seconds,
+    is_serverless_stateless_sessions,
+)
 from app.errors import AppError
 from app.security import (
+    create_signed_session_token,
     dummy_verify_password,
     generate_csrf_token,
     generate_session_token,
     hash_password,
     hash_session_token,
     is_owner_role,
-    session_expires_iso,
     utc_iso,
+    utc_now_dt,
     validate_password_strength,
     validate_username,
     verify_password,
@@ -34,13 +41,42 @@ def _create_session_row(
     shop_id: int,
     grant_step_up: bool = False,
 ) -> tuple[str, str]:
-    raw_token = generate_session_token()
-    token_hash = hash_session_token(raw_token)
+    ttl_seconds = get_session_ttl_seconds()
     csrf_token = generate_csrf_token()
-    now_str = utc_iso()
-    expires_str = session_expires_iso(get_session_ttl_seconds())
+    now_dt = utc_now_dt()
+    now_str = utc_iso(now_dt)
+    expires_dt = now_dt + timedelta(seconds=ttl_seconds)
+    expires_str = utc_iso(expires_dt)
     step_up_at = now_str if grant_step_up else None
     step_up_method = "password" if grant_step_up else None
+    if is_serverless_stateless_sessions():
+        acct = conn.execute(
+            """
+            SELECT u.username, u.role, s.name AS shop_name
+            FROM users u
+            JOIN shops s ON s.id = u.shop_id
+            WHERE u.id = ? AND u.shop_id = ?
+            LIMIT 1
+            """,
+            (user_id, shop_id),
+        ).fetchone()
+        if acct is not None:
+            raw_token = create_signed_session_token(
+                user_id=user_id,
+                shop_id=shop_id,
+                username=str(acct["username"]),
+                shop_name=str(acct["shop_name"]),
+                role=str(acct["role"]),
+                csrf_token=csrf_token,
+                expires_at_ts=int(expires_dt.timestamp()),
+                step_up_verified_at=step_up_at,
+                step_up_method=step_up_method,
+            )
+        else:
+            raw_token = generate_session_token()
+    else:
+        raw_token = generate_session_token()
+    token_hash = hash_session_token(raw_token)
     conn.execute(
         """
         INSERT INTO sessions (

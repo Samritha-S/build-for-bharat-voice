@@ -554,3 +554,71 @@ def test_demo_entry_endpoint_seeds_all_five_modules(
     assert r2.status_code == 200
     assert r2.json()["shop"]["id"] == body["shop"]["id"]
     assert len(tc.get("/api/inventory").json()["items"]) == 6
+
+
+def test_serverless_cross_container_signed_session_auth(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Signed v1 session cookies remain valid across isolated Vercel serverless containers."""
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("VERCEL_PROJECT_ID", "prj_test_khata_01")
+    monkeypatch.setenv("BOOTSTRAP_SHOP_USERNAME", "demo")
+    monkeypatch.setenv("BOOTSTRAP_SHOP_NAME", "Demo")
+    monkeypatch.setenv("BOOTSTRAP_SHOP_PASSWORD", "1234")
+    monkeypatch.setenv("TRUSTED_HOSTS", "localhost,127.0.0.1,testserver")
+
+    # Container A creates the demo session in its ephemeral /tmp DB.
+    db_a = str(tmp_path / "container_a.db")
+    monkeypatch.setenv("DB_PATH", db_a)
+    init_db(db_a)
+    app_a = create_app()
+    tc_a = TestClient(app_a, base_url="http://localhost:8000")
+    demo_res = tc_a.post("/api/auth/demo")
+    assert demo_res.status_code == 200
+    cookie_val = demo_res.cookies.get("vk_session") or tc_a.cookies.get("vk_session")
+    assert cookie_val and cookie_val.startswith("v1.")
+
+    # Container B starts completely cold with a brand-new empty SQLite DB.
+    db_b = str(tmp_path / "container_b.db")
+    monkeypatch.setenv("DB_PATH", db_b)
+    init_db(db_b)
+    app_b = create_app()
+    tc_b = TestClient(app_b, base_url="http://localhost:8000")
+    tc_b.cookies.set("vk_session", cookie_val)
+
+    for path in (
+        "/api/overview",
+        "/api/summary/today",
+        "/api/customers",
+        "/api/promises?status=open",
+        "/api/lost-sales?period=30d",
+        "/api/deliveries",
+        "/api/inventory",
+        "/api/voice/providers",
+        "/api/voice/vocabulary",
+        "/api/security/status",
+    ):
+        resp = tc_b.get(path)
+        assert resp.status_code == 200, f"{path} failed with {resp.status_code}: {resp.text}"
+
+    assert len(tc_b.get("/api/customers").json()["customers"]) == 5
+    assert len(tc_b.get("/api/promises").json()["commitments"]) == 3
+    assert len(tc_b.get("/api/lost-sales").json()["events"]) == 3
+    assert len(tc_b.get("/api/deliveries").json()["deliveries"]) == 1
+    assert len(tc_b.get("/api/inventory").json()["items"]) == 6
+
+    # Tampered signature must still be rejected.
+    tampered = cookie_val[:-1] + ("A" if cookie_val[-1] != "A" else "B")
+    tc_bad = TestClient(app_b, base_url="http://localhost:8000")
+    tc_bad.cookies.set("vk_session", tampered)
+    assert tc_bad.get("/api/customers").status_code == 401
+
+    # When not running in serverless stateless mode, unknown cookies stay rejected.
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.delenv("STATELESS_SESSIONS", raising=False)
+    db_c = str(tmp_path / "container_c.db")
+    monkeypatch.setenv("DB_PATH", db_c)
+    init_db(db_c)
+    tc_c = TestClient(create_app(), base_url="http://localhost:8000")
+    tc_c.cookies.set("vk_session", cookie_val)
+    assert tc_c.get("/api/customers").status_code == 401
