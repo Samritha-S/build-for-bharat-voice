@@ -191,7 +191,7 @@ test("remote capability catalogue merges safely and static shell has no 3-lang h
   assert.ok(indexHtml.includes("data-lang-selector"));
 
   const swJs = fs.readFileSync(path.join(PUBLIC_DIR, "sw.js"), "utf8");
-  assert.ok(swJs.includes('SHELL_VERSION = "v18"'));
+  assert.ok(swJs.includes('SHELL_VERSION = "v19"'));
   assert.ok(swJs.includes("self.skipWaiting()"));
   assert.ok(swJs.includes("handleCodeAsset"));
   assert.ok(swJs.includes("CACHE_LOCALE"));
@@ -265,7 +265,7 @@ test("audio quality diagnostics and sync modal stacking/opacity rules are enforc
 
   const indexHtml = fs.readFileSync(path.join(PUBLIC_DIR, "index.html"), "utf8");
   const syncIdx = indexHtml.indexOf('id="sync-drawer-backdrop"');
-  const scriptIdx = indexHtml.indexOf('<script type="module" src="/js/app.js?v=18"></script>');
+  const scriptIdx = indexHtml.indexOf('<script type="module" src="/js/app.js?v=19"></script>');
   assert.ok(syncIdx > 0 && scriptIdx > syncIdx);
   // Ensure modal backdrops sit outside #khata-book (after its closing </div>)
   const beforeBackdrops = indexHtml.slice(indexHtml.indexOf("</nav>", indexHtml.indexOf('id="mobile-book-nav"')), syncIdx);

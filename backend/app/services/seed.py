@@ -6,6 +6,7 @@ from typing import Any
 
 from app.services.customers import add_alias, create_customer
 from app.services.deliveries import create_delivery_audit
+from app.services.inventory import create_inventory_item, record_stock_movement
 from app.services.ledger import create_entry
 from app.services.lost_sales import create_missed_demand_event
 from app.services.promises import create_commitment
@@ -58,6 +59,133 @@ SAMPLE_CUSTOMERS: list[dict[str, Any]] = [
 ]
 
 
+DEMO_INVENTORY_ITEMS: list[dict[str, Any]] = [
+    {
+        "key": "atta",
+        "product_name": "Atta",
+        "brand": "Aashirvaad",
+        "variant": "5 kg",
+        "package_size": "5 kg",
+        "base_unit": "packet",
+        "purchase_unit": "bag",
+        "conversion_factor": 5.0,
+        "initial_quantity": 12.0,
+        "low_stock_threshold": 5.0,
+        "aliases": ["aashirvaad atta", "atta", "आटा", "आशीर्वाद आटा"],
+        "movements": [
+            ("stock_received", 5.0, "packet", "Fresh 5 kg atta stock received"),
+            ("stock_sold", 6.0, "packet", "Walk-in evening sales"),
+        ],
+    },
+    {
+        "key": "oil",
+        "product_name": "Oil Bottles",
+        "brand": "Fortune",
+        "variant": "1 L",
+        "package_size": "1 L",
+        "base_unit": "bottle",
+        "purchase_unit": "carton",
+        "conversion_factor": 12.0,
+        "initial_quantity": 3.0,
+        "low_stock_threshold": 6.0,
+        "aliases": ["oil", "oil bottles", "fortune oil", "तेल"],
+        "movements": [],
+    },
+    {
+        "key": "salt",
+        "product_name": "Salt",
+        "brand": "Tata",
+        "variant": "1 kg",
+        "package_size": "1 kg",
+        "base_unit": "packet",
+        "purchase_unit": None,
+        "conversion_factor": None,
+        "initial_quantity": 18.0,
+        "low_stock_threshold": 8.0,
+        "aliases": ["tata salt", "salt", "नमक"],
+        "movements": [],
+    },
+    {
+        "key": "butter",
+        "product_name": "Butter",
+        "brand": "Aavin",
+        "variant": "500 g",
+        "package_size": "500 g",
+        "base_unit": "packet",
+        "purchase_unit": None,
+        "conversion_factor": None,
+        "initial_quantity": 1.0,
+        "low_stock_threshold": 5.0,
+        "aliases": ["aavin butter", "butter", "मक्खन"],
+        "movements": [],
+    },
+    {
+        "key": "biscuits",
+        "product_name": "Biscuits",
+        "brand": "Parle-G",
+        "variant": "100 g",
+        "package_size": "100 g",
+        "base_unit": "packet",
+        "purchase_unit": "carton",
+        "conversion_factor": 24.0,
+        "initial_quantity": 20.0,
+        "low_stock_threshold": 10.0,
+        "aliases": ["parle-g", "parle g", "biscuits", "बिस्कुट"],
+        "movements": [],
+    },
+    {
+        "key": "rice",
+        "product_name": "Rice",
+        "brand": "Sona Masoori",
+        "variant": "10 kg",
+        "package_size": "10 kg",
+        "base_unit": "bag",
+        "purchase_unit": None,
+        "conversion_factor": None,
+        "initial_quantity": 4.0,
+        "low_stock_threshold": 5.0,
+        "aliases": ["rice", "sona masoori", "sona masoori rice", "चावल"],
+        "movements": [],
+    },
+]
+
+
+def _seed_demo_inventory(conn: sqlite3.Connection, *, shop_id: int) -> int:
+    created_count = 0
+    for spec in DEMO_INVENTORY_ITEMS:
+        item, _ = create_inventory_item(
+            conn,
+            shop_id=shop_id,
+            product_name=spec["product_name"],
+            brand=spec["brand"],
+            variant=spec["variant"],
+            package_size=spec["package_size"],
+            base_unit=spec["base_unit"],
+            purchase_unit=spec["purchase_unit"],
+            conversion_factor=spec["conversion_factor"],
+            initial_quantity=spec["initial_quantity"],
+            low_stock_threshold=spec["low_stock_threshold"],
+            aliases=spec["aliases"],
+            original_transcript=f"We sell {spec['brand']} {spec['product_name']}, {spec['variant']} {spec['base_unit']}.",
+            client_request_id=f"seed-{shop_id}-inv-{spec['key']}",
+            source="voice",
+        )
+        created_count += 1
+        for m_idx, (m_type, qty, unit, note) in enumerate(spec["movements"]):
+            record_stock_movement(
+                conn,
+                shop_id=shop_id,
+                item_id=int(item["id"]),
+                movement_type=m_type,
+                quantity=qty,
+                unit=unit,
+                source="voice",
+                note=note,
+                client_request_id=f"seed-{shop_id}-mov-{spec['key']}-{m_idx}",
+            )
+    return created_count
+
+
 def seed_demo_data(
     conn: sqlite3.Connection,
     *,
@@ -65,7 +193,7 @@ def seed_demo_data(
     reset: bool = False,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
-    """Populate `shop_id` with sample customers, entries, promises, lost sales, and deliveries."""
+    """Populate `shop_id` with sample customers, entries, promises, lost sales, deliveries, and inventory."""
     existing_customers = int(
         conn.execute(
             "SELECT COUNT(*) AS cnt FROM customers WHERE shop_id = ?", (shop_id,)
@@ -78,6 +206,13 @@ def seed_demo_data(
     )
 
     if existing_customers > 0 and not reset:
+        existing_inv = int(
+            conn.execute(
+                "SELECT COUNT(*) AS cnt FROM inventory_items WHERE shop_id = ?", (shop_id,)
+            ).fetchone()["cnt"]
+        )
+        if existing_inv == 0:
+            _seed_demo_inventory(conn, shop_id=shop_id)
         return {
             "seeded": False,
             "customers": existing_customers,
@@ -91,6 +226,9 @@ def seed_demo_data(
     )
 
     if reset:
+        conn.execute("DELETE FROM stock_movements WHERE shop_id = ?", (shop_id,))
+        conn.execute("DELETE FROM stock_balances WHERE shop_id = ?", (shop_id,))
+        conn.execute("DELETE FROM inventory_items WHERE shop_id = ?", (shop_id,))
         conn.execute(
             "DELETE FROM commitment_events WHERE commitment_id IN "
             "(SELECT id FROM commitments WHERE shop_id = ?)",
@@ -254,6 +392,8 @@ def seed_demo_data(
         created_at=base_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
     )
 
+    inv_count = _seed_demo_inventory(conn, shop_id=shop_id)
+
     return {
         "seeded": True,
         "customers": len(SAMPLE_CUSTOMERS),
@@ -261,4 +401,5 @@ def seed_demo_data(
         "promises": 3,
         "lost_sales": 3,
         "deliveries": 1,
+        "inventory_items": inv_count,
     }

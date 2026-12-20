@@ -16,7 +16,12 @@ from app.security import (
     require_auth,
     require_csrf,
 )
-from app.services.auth import authenticate_user, register_shop_owner, revoke_session
+from app.services.auth import (
+    authenticate_user,
+    enter_demo_shop,
+    register_shop_owner,
+    revoke_session,
+)
 from app.services.owner_lock import get_security_summary
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -124,6 +129,32 @@ def post_login(request: Request, payload: LoginRequest) -> JSONResponse:
             raise
 
     logger.info("User logged in: shop_id=%s user_id=%s", shop_out["id"], user_out["id"])
+    resp = JSONResponse(
+        status_code=200,
+        content={"user": user_out, "shop": shop_out, "csrf_token": csrf_token},
+    )
+    _set_session_cookie(resp, raw_token)
+    return resp
+
+
+@router.post("/demo")
+def post_demo_login(request: Request) -> JSONResponse:
+    """Sign into the pre-seeded Demo Shop with sample data across all 5 modules."""
+    client_ip = get_client_ip(request)
+    allowed, retry_after = login_rate_limiter.check_and_record(
+        f"demo:ip:{client_ip}", limit=20, window_seconds=300
+    )
+    if not allowed:
+        raise AppError(
+            status_code=429,
+            code="rate_limited",
+            message=f"Too many attempts. Try again in {retry_after} seconds.",
+        )
+
+    with get_db() as conn:
+        user_out, shop_out, raw_token, csrf_token = enter_demo_shop(conn)
+
+    logger.info("Demo shop entered: shop_id=%s user_id=%s", shop_out["id"], user_out["id"])
     resp = JSONResponse(
         status_code=200,
         content={"user": user_out, "shop": shop_out, "csrf_token": csrf_token},

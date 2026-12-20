@@ -15,6 +15,7 @@ import {
 } from "./language-registry.js";
 import { unlockAudioPlayback } from "./speech.js";
 import {
+  enterDemoShopUser,
   handleSealTap,
   initAuth,
   initStore,
@@ -313,6 +314,17 @@ function syncStaticCopy(st) {
       ? t("auth_submit_register")
       : t("auth_submit_signin");
   }
+  const authDemoDivider = document.getElementById("auth-demo-divider-text");
+  const authDemoBtn = document.getElementById("auth-demo-btn");
+  const authDemoHint = document.getElementById("auth-demo-hint");
+  if (authDemoDivider) authDemoDivider.textContent = t("auth_or_divider");
+  if (authDemoBtn) {
+    authDemoBtn.disabled = Boolean(st.authSubmitting);
+    authDemoBtn.textContent = st.authSubmitting
+      ? t("auth_demo_loading")
+      : t("auth_demo_btn");
+  }
+  if (authDemoHint) authDemoHint.textContent = t("auth_demo_hint");
   if (authPassInput) {
     authPassInput.autocomplete = isRegister ? "new-password" : "current-password";
     authPassInput.placeholder = t("auth_password_placeholder");
@@ -552,6 +564,13 @@ function wireInteractions() {
       if (ok) {
         authPassInput.value = "";
       }
+    });
+  }
+
+  const authDemoBtn = document.getElementById("auth-demo-btn");
+  if (authDemoBtn) {
+    authDemoBtn.addEventListener("click", () => {
+      enterDemoShopUser();
     });
   }
 

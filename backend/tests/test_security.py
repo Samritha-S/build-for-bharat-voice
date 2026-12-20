@@ -525,3 +525,32 @@ def test_bootstrap_accounts_serverless_cold_start(
     assert login_kaveri.status_code == 200
     assert login_kaveri.json()["shop"]["name"] == "Kaveri Stores"
     assert tc.get("/api/customers").json()["customers"] == []
+
+
+def test_demo_entry_endpoint_seeds_all_five_modules(
+    sec_env: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DB_PATH", sec_env)
+    app = create_app()
+    tc = TestClient(app, base_url="http://localhost:8000")
+
+    r1 = tc.post("/api/auth/demo")
+    assert r1.status_code == 200
+    body = r1.json()
+    assert body["shop"]["name"] == "Demo Kirana"
+    assert body["user"]["role"] == "owner"
+    assert body["csrf_token"]
+
+    assert len(tc.get("/api/customers").json()["customers"]) == 5
+    assert len(tc.get("/api/promises").json()["commitments"]) == 3
+    assert len(tc.get("/api/lost-sales").json()["events"]) == 3
+    assert len(tc.get("/api/deliveries").json()["deliveries"]) == 1
+    inv = tc.get("/api/inventory").json()
+    assert len(inv["items"]) == 6
+    assert inv["counts"]["low_stock"] >= 2
+
+    # Second click reuses the same demo shop idempotently without duplicating records
+    r2 = tc.post("/api/auth/demo")
+    assert r2.status_code == 200
+    assert r2.json()["shop"]["id"] == body["shop"]["id"]
+    assert len(tc.get("/api/inventory").json()["items"]) == 6

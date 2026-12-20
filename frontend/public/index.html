@@ -9,13 +9,13 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/img/icon.svg" />
     <link rel="apple-touch-icon" href="/img/icon-192.png" />
-    <link rel="stylesheet" href="/css/tokens.css?v=18" />
-    <link rel="stylesheet" href="/css/base.css?v=18" />
-    <link rel="stylesheet" href="/css/cover.css?v=18" />
-    <link rel="stylesheet" href="/css/slip.css?v=18" />
-    <link rel="stylesheet" href="/css/ledger.css?v=18" />
-    <link rel="stylesheet" href="/css/modules.css?v=18" />
-    <link rel="stylesheet" href="/css/motion.css?v=18" />
+    <link rel="stylesheet" href="/css/tokens.css?v=19" />
+    <link rel="stylesheet" href="/css/base.css?v=19" />
+    <link rel="stylesheet" href="/css/cover.css?v=19" />
+    <link rel="stylesheet" href="/css/slip.css?v=19" />
+    <link rel="stylesheet" href="/css/ledger.css?v=19" />
+    <link rel="stylesheet" href="/css/modules.css?v=19" />
+    <link rel="stylesheet" href="/css/motion.css?v=19" />
   </head>
   <body>
     <!-- Authentication Gate (shown until authenticated via HttpOnly session cookie) -->
@@ -52,6 +52,9 @@
           </label>
           <button type="submit" id="auth-submit-btn" class="biz-primary-btn auth-submit-btn">Sign In</button>
         </form>
+        <div class="auth-demo-divider"><span id="auth-demo-divider-text">or</span></div>
+        <button type="button" id="auth-demo-btn" class="biz-secondary-btn auth-demo-btn">Enter Demo Shop</button>
+        <p class="auth-demo-hint" id="auth-demo-hint">Explore with pre-loaded customers, promises, lost sales, deliveries &amp; inventory.</p>
       </div>
     </section>
 
@@ -394,7 +397,7 @@
     <div id="local-lock-backdrop" class="stepup-backdrop is-hidden"></div>
     <div id="logout-confirm-backdrop" class="stepup-backdrop is-hidden"></div>
 
-    <script src="/js/sw-register.js?v=18"></script>
-    <script type="module" src="/js/app.js?v=18"></script>
+    <script src="/js/sw-register.js?v=19"></script>
+    <script type="module" src="/js/app.js?v=19"></script>
   </body>
 </html>

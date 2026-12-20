@@ -36,6 +36,7 @@ import {
   deleteShopVocabularyTerm,
   deleteVoiceId,
   enrolVoiceId,
+  enterDemoUser,
   fetchAuditEvents,
   fetchCustomerDetail,
   fetchCustomers,
@@ -5565,6 +5566,38 @@ export async function loginShopUser({ username, password }) {
       err instanceof ApiError && err.messageKey !== "server_unreachable"
         ? err.messageKey
         : "auth_invalid_credentials";
+    state.authErrorKey = key;
+    state.authError = t(key);
+    notify();
+    return false;
+  }
+}
+
+export async function enterDemoShopUser() {
+  unlockAudioPlayback();
+  state.authSubmitting = true;
+  state.authErrorKey = "";
+  state.authError = "";
+  notify();
+  try {
+    const res = await enterDemoUser();
+    state.authUser = res.user;
+    state.authShop = res.shop;
+    state.offlineSessionMode = false;
+    state.authReady = true;
+    state.authSubmitting = false;
+    await saveLocalAccountContext(res.user, res.shop, res.security || null);
+    await refreshLocalSyncView();
+    notify();
+    await refreshLedgerData();
+    triggerSyncNow({ reason: "login" });
+    return true;
+  } catch (err) {
+    state.authSubmitting = false;
+    const key =
+      err instanceof ApiError && err.messageKey !== "server_unreachable"
+        ? err.messageKey
+        : "server_unreachable";
     state.authErrorKey = key;
     state.authError = t(key);
     notify();

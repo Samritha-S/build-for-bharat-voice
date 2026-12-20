@@ -192,6 +192,15 @@ export async function registerUser({ shop_name, username, password }) {
   return data;
 }
 
+export async function enterDemoUser() {
+  const data = await requestJson("/api/auth/demo", {
+    method: "POST",
+    skipUnauthorizedHook: true,
+  });
+  if (data?.csrf_token) setCsrfToken(data.csrf_token);
+  return data;
+}
+
 export async function logoutUser() {
   try {
     return await requestJson("/api/auth/logout", {

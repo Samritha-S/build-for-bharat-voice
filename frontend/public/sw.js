@@ -9,7 +9,7 @@
  * - Static images and locales use cache-first with explicit cache management.
  */
 
-const SHELL_VERSION = "v18";
+const SHELL_VERSION = "v19";
 const SHELL_CACHE = `khata-shell-${SHELL_VERSION}`;
 const FONT_CACHE = `khata-fonts-${SHELL_VERSION}`;
 const LOCALE_CACHE = `khata-locales-${SHELL_VERSION}`;
@@ -18,14 +18,14 @@ const APP_SHELL_URLS = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
-  `/css/tokens.css?v=18`,
-  `/css/base.css?v=18`,
-  `/css/cover.css?v=18`,
-  `/css/slip.css?v=18`,
-  `/css/ledger.css?v=18`,
-  `/css/modules.css?v=18`,
-  `/css/motion.css?v=18`,
-  `/js/app.js?v=18`,
+  `/css/tokens.css?v=19`,
+  `/css/base.css?v=19`,
+  `/css/cover.css?v=19`,
+  `/css/slip.css?v=19`,
+  `/css/ledger.css?v=19`,
+  `/css/modules.css?v=19`,
+  `/css/motion.css?v=19`,
+  `/js/app.js?v=19`,
   "/js/api.js",
   "/js/debug.js",
   "/js/format.js",
@@ -53,7 +53,7 @@ const APP_SHELL_URLS = [
   "/img/icon.svg",
   "/img/icon-192.png",
   "/img/icon-512.png",
-  "/locales/en.json?v=18",
+  "/locales/en.json?v=19",
 ];
 
 self.addEventListener("install", (event) => {

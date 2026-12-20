@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import secrets
 import sqlite3
 from typing import Any
 
@@ -307,3 +308,52 @@ def revoke_session(conn: sqlite3.Connection, raw_session_token: str | None) -> N
         "DELETE FROM sessions WHERE id_hash = ?",
         (hash_session_token(raw_session_token),),
     )
+
+
+def enter_demo_shop(
+    conn: sqlite3.Connection,
+) -> tuple[dict[str, Any], dict[str, Any], str, str]:
+    """Ensure the demo shop exists with all 5 modules seeded, and issue a real session."""
+    demo_username = os.getenv("BOOTSTRAP_SHOP_USERNAME", "demo_shop").strip() or "demo_shop"
+    demo_shop_name = os.getenv("BOOTSTRAP_SHOP_NAME", "Demo Kirana").strip() or "Demo Kirana"
+
+    row = conn.execute(
+        """
+        SELECT u.id, u.shop_id, u.username, u.role, s.name AS shop_name
+        FROM users u
+        JOIN shops s ON s.id = u.shop_id
+        WHERE lower(u.username) = lower(?)
+        LIMIT 1
+        """,
+        (demo_username,),
+    ).fetchone()
+
+    if row is None:
+        demo_pw = os.getenv("BOOTSTRAP_SHOP_PASSWORD", "") or secrets.token_urlsafe(24)
+        user_out, shop_out = _create_shop_owner_records(
+            conn,
+            shop_name=demo_shop_name,
+            username=demo_username,
+            password=demo_pw,
+            role="owner",
+            enforce_password_policy=False,
+        )
+        user_id = int(user_out["id"])
+        shop_id = int(shop_out["id"])
+        user_role = str(user_out["role"])
+    else:
+        user_id = int(row["id"])
+        shop_id = int(row["shop_id"])
+        user_role = str(row["role"])
+        user_out = {"id": user_id, "username": str(row["username"]), "role": user_role}
+        shop_out = {"id": shop_id, "name": str(row["shop_name"])}
+
+    seed_demo_data(conn, shop_id=shop_id, reset=False)
+    purge_expired_sessions(conn)
+    raw_token, csrf_token = _create_session_row(
+        conn,
+        user_id=user_id,
+        shop_id=shop_id,
+        grant_step_up=is_owner_role(user_role),
+    )
+    return user_out, shop_out, raw_token, csrf_token

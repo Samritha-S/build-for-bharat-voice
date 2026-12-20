@@ -680,5 +680,9 @@
   "spoken_inv_low_found": "Low stock or restock needed for: {items}.",
   "spoken_inv_low_none": "All inventory items look healthy.",
   "err_inv_not_found": "Could not find that item in inventory. Say \"We sell...\" to add it first.",
-  "err_inv_conversion": "Please enter how many base units are in one purchase unit."
+  "err_inv_conversion": "Please enter how many base units are in one purchase unit.",
+  "auth_or_divider": "or",
+  "auth_demo_btn": "Enter Demo Shop",
+  "auth_demo_loading": "Opening Demo Shop...",
+  "auth_demo_hint": "Explore with pre-loaded customers, promises, lost sales, deliveries & inventory."
 }
